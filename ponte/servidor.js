@@ -5,10 +5,13 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
+import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '1.6';
+const VERSAO = '2.1';
 const cfg = lerConfig();
-const PORTA = cfg.portaPonte || 3790;
+// PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
+const TESTE = process.env.PONTE_TESTE === '1';
+const PORTA = TESTE ? 0 : cfg.portaPonte || 3790;
 const PROJETO = cfg.projetoFirebase || 'farmarotina-ed7c3';
 const ORIGENS = cfg.origens || ['https://henriquecoan-code.github.io'];
 const opcoes = { rede: cfg.rede ?? 1, filial: cfg.filial ?? 3, carencia: cfg.carenciaJuros ?? 10 };
@@ -66,9 +69,21 @@ async function autorizar(req, modulo, nomeModulo) {
 }
 
 // ---------- rotas ----------
-const DATA = /^\d{4}-\d{2}-\d{2}$/;
+const FORMATO_DATA = /^\d{4}-\d{2}-\d{2}$/;
+const DATA = { test: (d) => { const t = FORMATO_DATA.test(d) ? Date.parse(`${d}T00:00:00Z`) : NaN; return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; } };
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 const hojeLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+// Filtros da conferência de controlados: classe 0 todas, 1 antimicrobianos, 2 controle especial, 3 GLP-1
+function filtrosControlados(url) {
+  const classe = Number(url.searchParams.get('classe')) || 0;
+  const lista = (url.searchParams.get('lista') || '').toUpperCase();
+  const situacao = url.searchParams.get('situacao') || 'todos';
+  if (![0, 1, 2, 3].includes(classe) || !/^([A-Z0-9]{1,3}(,[A-Z0-9]{1,3}){0,19})?$/.test(lista) || !['todos', 'ativos', 'inativos'].includes(situacao)) {
+    throw new ErroHttp(400, 'Filtros inválidos.');
+  }
+  return { classe, lista, situacao };
+}
 
 async function responder(url, req) {
   const partes = url.pathname.split('/').filter(Boolean);
@@ -78,8 +93,8 @@ async function responder(url, req) {
     return { ok: true, versao: VERSAO, filial: opcoes.filial, banco };
   }
   // Permissão exigida por cada rota (módulo do FarmaRotina)
-  const ROTAS = { clientes: 'crediario', recebimentos: 'crediario', atrasados: 'crediario', produtos: 'produtos', orcamento: 'orcamento', dre: 'dre', compras: 'pedido' };
-  const NOMES = { crediario: 'o Crediário', produtos: 'a consulta de Produtos', orcamento: 'o Orçamento', dre: 'o DRE', pedido: 'o Pedido de compras' };
+  const ROTAS = { clientes: 'crediario', recebimentos: 'crediario', atrasados: 'crediario', produtos: 'produtos', orcamento: 'orcamento', dre: 'dre', compras: 'pedido', controlados: 'controlados' };
+  const NOMES = { crediario: 'o Crediário', produtos: 'a consulta de Produtos', orcamento: 'o Orçamento', dre: 'o DRE', pedido: 'o Pedido de compras', controlados: 'os Controlados' };
   // O módulo 'dre' não existe em js/perm.js (ninguém o recebe): na prática só o administrador passa
   const modulo = ROTAS[partes[0]];
   if (!modulo) throw new ErroHttp(404, 'Endereço não encontrado.');
@@ -125,6 +140,16 @@ async function responder(url, req) {
     if (meses > 12) throw new ErroHttp(400, 'Escolha no máximo 12 meses.');
     return consultas.dre(pool, opcoes, de, ate);
   }
+  if (partes[0] === 'controlados' && partes[1] === 'estoque') {
+    return consultas.controladosEstoque(pool, opcoes, filtrosControlados(url));
+  }
+  if (partes[0] === 'controlados' && !partes[1]) {
+    const de = url.searchParams.get('de') || hojeLocal();
+    const ate = url.searchParams.get('ate') || de;
+    if (!DATA.test(de) || !DATA.test(ate) || ate < de) throw new ErroHttp(400, 'Datas inválidas.');
+    if (Date.parse(ate) - Date.parse(de) > 366 * 864e5) throw new ErroHttp(400, 'Escolha um período de no máximo 1 ano.');
+    return consultas.controlados(pool, opcoes, { de, ate, ...filtrosControlados(url) });
+  }
   if (partes[0] === 'compras' && partes[1] === 'produtos') {
     // Período das vendas usado na sugestão (padrão: últimos 30 dias). No máximo 1 ano.
     const ate = url.searchParams.get('ate') || hojeLocal();
@@ -141,7 +166,8 @@ async function responder(url, req) {
 }
 
 function origemPermitida(origem) {
-  return !!origem && (ORIGENS.includes(origem) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origem));
+  // localhost só quando o config.json tiver "dev": true (testes do site no próprio computador)
+  return !!origem && (ORIGENS.includes(origem) || (cfg.dev === true && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origem)));
 }
 
 const servidor = http.createServer(async (req, res) => {
@@ -167,14 +193,38 @@ const servidor = http.createServer(async (req, res) => {
   } catch (e) {
     const status = e.status || 500;
     if (status === 500) console.error(new Date().toLocaleString('pt-BR'), e.message);
-    res.writeHead(status).end(JSON.stringify({ erro: status === 500 ? `Erro ao consultar o banco: ${e.message}` : e.message }));
+    // o detalhe do erro do banco fica só no ponte.log
+    res.writeHead(status).end(JSON.stringify({ erro: status === 500 ? 'Erro ao consultar o banco do Trier. Tente de novo; se continuar, veja o ponte.log.' : e.message }));
   }
 });
 
 servidor.listen(PORTA, '127.0.0.1', () => {
+  if (TESTE) { console.log(`PONTE-TESTE-OK v${VERSAO}`); process.exit(0); }
   console.log(`Ponte do FarmaRotina v${VERSAO} rodando em http://127.0.0.1:${PORTA} (filial ${opcoes.filial}, config: ${CAMINHO_CONFIG})`);
   console.log('Deixe esta janela aberta (pode minimizar).');
 });
+
+// Atualização automática (atualizar.js): compara a versão com o GitHub no máximo 1 vez por dia (a data da última
+// comparação fica em ultima-verificacao.txt, então reiniciar a ponte não compara de novo). Se baixou uma versão
+// nova, fecha a ponte; o iniciar.bat reabre em 10 segundos já com os arquivos novos.
+async function conferirAtualizacao() {
+  try {
+    if (!jaPassouUmDia()) return;
+    marcarVerificacao();
+    const r = await verificarAtualizacao({ cfg });
+    if (r.atualizou) {
+      console.log(`Reiniciando com a versão ${r.para}…`);
+      setTimeout(() => process.exit(0), 500);
+    }
+  } catch (e) {
+    console.error(new Date().toLocaleString('pt-BR'), 'Não consegui conferir atualização da ponte:', e.message);
+  }
+}
+if (!TESTE) {
+  setTimeout(conferirAtualizacao, 60 * 1000);       // ao abrir, se a última comparação já tem 1 dia
+  setInterval(conferirAtualizacao, 60 * 60 * 1000);  // de hora em hora olha se já deu 1 dia
+}
+
 servidor.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `A porta ${PORTA} já está em uso — a ponte já deve estar aberta.` : e.message);
   process.exit(1);

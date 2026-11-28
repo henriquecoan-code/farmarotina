@@ -8,6 +8,7 @@ import { demoCrediario } from './crediario-demo.js';
 import { demoProdutos } from './produtos-demo.js';
 import { demoOrcamento } from './orcamento-demo.js';
 import { demoDre } from './dre-demo.js';
+import { demoControlados } from './controlados-demo.js';
 import { demoPedido } from '../../compras/js/pedido-demo.js';
 
 // Módulos de consulta. Para criar um novo: página .html + js nesta pasta, rota na ponte e um item aqui
@@ -19,6 +20,8 @@ export const CONSULTAS = [
     desc: 'Preço, custo, margem e estoque, produtos com o mesmo DCB e as compras e vendas de cada um.' },
   { id: 'orcamento', modulo: 'orcamento', href: 'orcamento.html', icone: 'file-dollar', nome: 'Orçamento',
     desc: 'Monte um orçamento com os preços do sistema, valores no crediário e à vista, e envie pelo WhatsApp.' },
+  { id: 'controlados', modulo: 'controlados', href: 'controlados.html', icone: 'clipboard-check', nome: 'Controlados',
+    desc: 'Conferência dos produtos controlados (entradas, vendas com receita, perdas e saldo) e contagem do estoque por lote.' },
   // Só administradores: o módulo 'dre' não existe em js/perm.js, então ninguém mais o recebe
   { id: 'dre', modulo: 'dre', href: 'dre.html', icone: 'report-money', nome: 'DRE',
     desc: 'Resultado do mês (vendas, CMV e despesas) e o fluxo de caixa lado a lado. Só administradores.' },
@@ -36,7 +39,7 @@ export function iniciar({ atual, modulos, titulo, montar }) {
 export class PonteDesligada extends Error {}
 
 // Dados fictícios no modo demonstração, para testar sem a ponte
-const DEMOS = { crediario: demoCrediario, produtos: demoProdutos, orcamento: demoOrcamento, dre: demoDre, pedido: demoPedido };
+const DEMOS = { crediario: demoCrediario, produtos: demoProdutos, orcamento: demoOrcamento, dre: demoDre, pedido: demoPedido, controlados: demoControlados };
 
 export async function api(caminho, demo) {
   if (DEMO) {

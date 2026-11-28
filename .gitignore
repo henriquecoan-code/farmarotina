@@ -4,3 +4,7 @@ config.json
 # Gerados pela ponte oculta
 ponte/ponte.log
 ponte/parar.flag
+ponte/versao-anterior/
+ponte/atualizacao-tmp/
+ponte/ponte-*.log
+ponte/ultima-verificacao.txt

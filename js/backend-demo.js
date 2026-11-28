@@ -6,7 +6,7 @@ import { ocorrencia } from './modulos/rotinas.js';
 
 const CHAVE = 'farmarotina-demo-v10';
 const SESSAO = 'farmarotina-demo-sessao';
-const TODOS = ['clientes', 'saude', 'temperatura', 'notas', 'fornecedores', 'atendimento', 'trocas', 'pops', 'rotinas', 'pedido', 'historico', 'crediario', 'produtos', 'orcamento'];
+const TODOS = ['clientes', 'saude', 'temperatura', 'notas', 'fornecedores', 'atendimento', 'trocas', 'pops', 'rotinas', 'pedido', 'historico', 'crediario', 'produtos', 'orcamento', 'controlados'];
 
 export const USUARIOS_DEMO = {
   'admin@demo': { nome: 'Ana (admin)', papel: 'admin', modulos: [], ativo: true },

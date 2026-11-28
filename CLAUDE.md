@@ -18,5 +18,5 @@ Para a arquitetura detalhada, veja [docs/CODEBASE_MAP.md](docs/CODEBASE_MAP.md).
 
 - O repositório é **público**: nunca commitar senhas (`C:\FarmaRotinaPonte\config.json`, `ponte/config.exemplo.json` só com exemplos) nem relatórios, `.db` ou `.json` com dados de vendas ou de clientes.
 - Depois de mudar o `firestore.rules`, ele precisa ser **publicado à mão** no console do Firebase.
-- Depois de mudar a `ponte/`, subir o `VERSAO` em `ponte/servidor.js` e reiniciar a ponte nos computadores da farmácia.
+- Depois de mudar a `ponte/`, subir o `VERSAO` em `ponte/servidor.js` e rodar `node ponte/assinar.js` (no PC do dono, com a chave privada em `C:\FarmaRotinaChave`, que nunca vai para o repositório); commitar o `ponte/manifesto.json` junto. Sem manifesto assinado e com os hashes certos, os computadores recusam a atualização. Desde a 2.0 os computadores da farmácia se atualizam sozinhos (`ponte/atualizar.js`) quando o `VERSAO` maior chega ao `main`; arquivo novo na ponte entra na lista `ARQUIVOS` de `atualizar.js` e em `js/ponte-zip.js`.
 - Para testar sem tocar nos dados reais: uma cópia com `projectId` vazio em `js/config.js` entra em modo demonstração.

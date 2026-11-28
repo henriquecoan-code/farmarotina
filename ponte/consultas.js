@@ -434,3 +434,138 @@ export async function comprasProdutos(pool, { rede, filial }, de, ate) {
     laboratorios: mapa(labs), grupos: mapa(grupos), departamentos: mapa(deptos), categorias: mapa(categs), fornecedores: mapa(fornecs),
   };
 }
+
+// ---------- Controlados (conferência de produtos controlados, como o relatório Rel_0187 do Trier) ----------
+// O Trier grava cada movimento de estoque em operacao_saida / operacao_entrada (um "livro" por produto e lote) com
+// qtd_estoque_efetivado = estoque do produto logo depois do movimento. Daí saem o saldo anterior, o saldo final e a
+// coluna Estoque. Estornos: a linha estornada recebe cod_operacao_estorno e o estorno vem com flg_estorno = true;
+// os dois ficam de fora da lista (mas contam no saldo, que é o efetivado).
+// Classe como a view envio_movimento_saida_vw do Trier: 1 antimicrobiano (ou lista T), 3 GLP-1 (ou lista G),
+// 2 controle especial (ou qualquer outra lista da Portaria 344).
+const classeDe = (a) => `CASE WHEN ${a}.tip_classeterapeutica = 1 OR upper(trim(${a}.tip_lista)) = 'T' THEN 1
+  WHEN ${a}.tip_classeterapeutica = 3 OR upper(trim(${a}.tip_lista)) = 'G' THEN 3
+  WHEN ${a}.tip_classeterapeutica = 2 OR nullif(trim(${a}.tip_lista), '') IS NOT NULL THEN 2 END`;
+const classeSql = classeDe('p');
+const SAIDAS_PERDA = [3, 9, 13, 14, 21, 22]; // vencido, quebra, roubo, recolhimentos
+const SAIDAS_TRANSF = [6, 15, 35, 37];       // transferências
+
+// $1 rede, $2 filial, $3 classe (0 = todas), $4 listas separadas por vírgula ('' = todas), $5 situação ('todos' | 'ativos' | 'inativos')
+const produtosControladosSql = `
+  SELECT p.cod_reduzido AS id, trim(p.nom_produto) AS nome, p.flg_ativo = 'A' AS ativo, upper(trim(p.tip_lista)) AS lista,
+         ${classeSql} AS classe, trim(d.nom_dcb) AS dcb, trim(p.cod_dcb) AS "codDcb", trim(l.nom_laborat) AS lab,
+         coalesce(e.qtd_estoque, 0) AS "saldoAtual"
+    FROM cadprodu p
+    LEFT JOIN cadcddcb d ON d.cod_rede = p.cod_rede AND d.cod_dcb = p.cod_dcb
+    LEFT JOIN cadlabor l ON l.cod_rede = p.cod_rede AND l.cod_laborat = p.cod_laborat
+    LEFT JOIN cadestoq e ON e.cod_rede = p.cod_rede AND e.cod_filial = $2 AND e.cod_reduzido = p.cod_reduzido
+   WHERE p.cod_rede = $1 AND p.flg_excluido IS NULL AND coalesce(p.flg_naoincid, 'N') <> 'S'
+     AND ${classeSql} IS NOT NULL
+     AND ($3::int = 0 OR ${classeSql} = $3::int)
+     AND ($4::text = '' OR upper(trim(p.tip_lista)) = ANY(string_to_array($4::text, ',')))
+     AND ($5::text = 'todos' OR ($5::text = 'ativos') = (p.flg_ativo = 'A'))`;
+
+export async function controlados(pool, { rede, filial }, { de, ate, classe = 0, lista = '', situacao = 'todos' }) {
+  const fim = new Date(Date.parse(ate) + 864e5).toISOString().slice(0, 10); // até o fim do dia "ate"
+  const { rows: produtos } = await pool.query(produtosControladosSql,
+    [rede, filial, Number(classe) || 0, String(lista || '').toUpperCase(), situacao]);
+  if (!produtos.length) return { de, ate, produtos: [], movimentos: [] };
+  const ids = produtos.map((p) => p.id);
+
+  // Estoque do produto no último movimento antes do limite (0 se nunca teve movimento)
+  const livro = (limite) => `(SELECT u.est FROM (
+      SELECT dat_operacao, cod_operacao, qtd_estoque_efetivado AS est FROM operacao_saida
+       WHERE cod_rede = $1 AND cod_filial = $2 AND cod_reduzido = x.id AND dat_operacao < ${limite}
+      UNION ALL
+      SELECT dat_operacao, cod_operacao, qtd_estoque_efetivado FROM operacao_entrada
+       WHERE cod_rede = $1 AND cod_filial = $2 AND cod_reduzido = x.id AND dat_operacao < ${limite}
+      ORDER BY 1 DESC, 2 DESC LIMIT 1) u)`;
+  const valido = 'o.cod_rede = $1 AND o.cod_filial = $2 AND o.dat_operacao >= $3::date AND o.dat_operacao < $4::date '
+    + 'AND o.cod_reduzido = ANY($5::int[]) AND o.flg_estorno IS NOT TRUE AND o.cod_operacao_estorno IS NULL';
+  const p = [rede, filial, de, fim, ids];
+  const [saldos, saidas, entradas] = await Promise.all([
+    pool.query(`SELECT x.id, coalesce(${livro('$3::date')}, 0) AS anterior, coalesce(${livro('$4::date')}, 0) AS final
+                  FROM unnest($5::int[]) AS x(id)`, p),
+    pool.query(`
+      SELECT 's' || o.cod_operacao AS chave, o.cod_reduzido AS id, to_char(o.dat_operacao, 'YYYY-MM-DD"T"HH24:MI') AS data,
+             o.qtd_operacao AS qtd, o.qtd_estoque_efetivado AS estoque, trim(o.num_lote) AS lote,
+             cv.tip_venda AS "tipVenda", cv.cod_saida AS "codSaida", trim(ts.nom_saida) AS "nomSaida",
+             coalesce(nullif(cv.num_nf, 0), nullif(cv.num_cupom, 0), cv.num_nota) AS documento,
+             CASE WHEN cv.num_nf > 0 THEN 'NF' WHEN cv.num_cupom > 0 THEN 'CF' ELSE 'NV' END AS "tipoDoc",
+             trim(rc.num_receita) AS receita, rc.dat_receita AS "dataReceita", rc.tip_receita AS "tipoReceita",
+             trim(m.tip_cr) AS "tipoCr", trim(m.num_crm) AS crm, trim(m.est_crm) AS "ufCrm", trim(m.nom_medico) AS medico,
+             (rc.num_nota IS NOT NULL) AS "temReceita", o.flg_saldo_inicial AS "saldoInicial",
+             trim(cl.nom_cliente) AS cliente, trim(rc.nom_paciente) AS paciente,
+             -- Antibiótico vendido na mesma nota de um controlado (C1 etc.): a receita fica junto com a do controlado
+             CASE WHEN ${classeDe('p0')} = 1 THEN (
+               SELECT trim(p2.nom_produto) FROM cadivend i2
+                 JOIN cadprodu p2 ON p2.cod_rede = i2.cod_rede AND p2.cod_reduzido = i2.cod_reduzido
+                WHERE i2.cod_rede = o.cod_rede AND i2.cod_filial = o.cod_filial AND i2.num_nota = o.num_nota
+                  AND i2.cod_reduzido <> o.cod_reduzido AND coalesce(i2.flg_excluido, 'N') <> 'S'
+                  AND ${classeDe('p2')} = 2
+                ORDER BY p2.nom_produto LIMIT 1) END AS "controladoNaNota"
+        FROM operacao_saida o
+        LEFT JOIN cadcvend cv ON cv.cod_rede = o.cod_rede AND cv.cod_filial = o.cod_filial AND cv.num_nota = o.num_nota
+        LEFT JOIN cadtpsai ts ON ts.cod_saida = cv.cod_saida
+        LEFT JOIN LATERAL (SELECT r.num_nota, r.num_receita, r.dat_receita, r.tip_receita, r.cod_medico, r.nom_paciente FROM cadrecei r
+                            WHERE r.cod_rede = o.cod_rede AND r.cod_filial = o.cod_filial AND r.num_nota = o.num_nota
+                              AND r.num_seqcadivend = o.num_sequencial LIMIT 1) rc ON true
+        LEFT JOIN cadmedic m ON m.cod_rede = o.cod_rede AND m.cod_medico = rc.cod_medico
+        LEFT JOIN cadclien cl ON cl.cod_rede = cv.cod_rede AND cl.cod_cliente = cv.cod_cliente
+        JOIN cadprodu p0 ON p0.cod_rede = o.cod_rede AND p0.cod_reduzido = o.cod_reduzido
+       WHERE ${valido}`, p),
+    pool.query(`
+      SELECT 'e' || o.cod_operacao AS chave, o.cod_reduzido AS id, to_char(o.dat_operacao, 'YYYY-MM-DD"T"HH24:MI') AS data,
+             o.qtd_operacao AS qtd, o.qtd_estoque_efetivado AS estoque, trim(o.num_lote) AS lote,
+             trim(te.nom_entrada) AS "nomEntrada", o.num_nota_icomp AS documento, trim(f.nom_fornec) AS fornecedor,
+             o.num_nota_ivend AS "notaDevolucao", o.flg_saldo_inicial AS "saldoInicial"
+        FROM operacao_entrada o
+        LEFT JOIN cadccomp cc ON cc.cod_rede = o.cod_rede AND cc.cod_filial = o.cod_filial AND cc.cod_fornec = o.cod_fornec_icomp
+                             AND cc.num_nota = o.num_nota_icomp AND cc.num_seqnota = o.num_seqnota_icomp
+        LEFT JOIN cadtpent te ON te.cod_entrada = cc.cod_entrada
+        LEFT JOIN cadforne f ON f.cod_rede = o.cod_rede AND f.cod_fornec = o.cod_fornec_icomp
+       WHERE ${valido}`, p),
+  ]);
+
+  // Coluna de cada movimento, como no relatório: entrada, saída (venda e demais), perda ou transferência
+  const movimentos = [
+    ...entradas.rows.map((m) => ({
+      chave: m.chave, id: m.id, data: m.data, lote: m.lote, qtd: Math.abs(m.qtd), estoque: m.estoque,
+      coluna: m.qtd < 0 ? 'saida' : 'entrada',
+      historico: m.saldoInicial ? 'SALDO INICIAL' : m.notaDevolucao ? 'DEVOLUÇÃO DE CLIENTE' : m.nomEntrada || 'ENTRADA MERCADORIAS',
+      tipoDoc: m.notaDevolucao ? 'NV' : 'NF', documento: m.notaDevolucao || m.documento, fornecedor: m.fornecedor || null,
+    })),
+    ...saidas.rows.map((m) => ({
+      chave: m.chave, id: m.id, data: m.data, lote: m.lote, qtd: Math.abs(m.qtd), estoque: m.estoque,
+      coluna: m.qtd > 0 ? 'entrada' : SAIDAS_PERDA.includes(m.codSaida) ? 'perda' : SAIDAS_TRANSF.includes(m.codSaida) ? 'transf' : 'saida',
+      historico: m.saldoInicial ? 'SALDO INICIAL' : m.tipVenda === 'V' ? 'VENDA' : m.nomSaida || 'SAÍDA',
+      tipoDoc: m.tipoDoc, documento: m.documento, cliente: m.cliente || null,
+      paciente: m.paciente && m.paciente !== m.cliente ? m.paciente : null, controladoNaNota: m.controladoNaNota || null,
+      receita: m.receita || null, dataReceita: m.dataReceita, tipoReceita: m.tipoReceita, temReceita: m.temReceita,
+      medico: m.medico || null, crm: m.crm ? `${m.tipoCr || 'CRM'} ${m.crm}${m.ufCrm ? '/' + m.ufCrm : ''}` : null,
+    })),
+  ].sort((a, b) => a.id - b.id || (a.data < b.data ? -1 : a.data > b.data ? 1 : a.chave.localeCompare(b.chave)));
+
+  const porId = new Map(saldos.rows.map((s) => [s.id, s]));
+  return {
+    de, ate,
+    produtos: produtos.map((x) => ({ ...x, saldoAnterior: porId.get(x.id)?.anterior ?? 0, saldoFinal: porId.get(x.id)?.final ?? 0 })),
+    movimentos,
+  };
+}
+
+// Estoque por lote dos controlados com saldo, para a contagem física
+export async function controladosEstoque(pool, { rede, filial }, { classe = 0, lista = '' }) {
+  const { rows } = await pool.query(`
+    WITH p AS (${produtosControladosSql})
+    SELECT p.id, p.nome, p.lista, p.classe, p.dcb, p.lab, p."saldoAtual",
+           coalesce((SELECT json_agg(json_build_object('lote', trim(el.num_lote), 'qtd', el.qtd_estoque,
+                       'validade', (SELECT min(lt.dat_vencimento) FROM lote lt WHERE lt.cod_rede = el.cod_rede
+                                      AND lt.cod_reduzido = el.cod_reduzido AND lt.num_lote = el.num_lote)) ORDER BY el.num_lote)
+                       FROM estoque_lote el WHERE el.cod_rede = $1 AND el.cod_filial = $2 AND el.cod_reduzido = p.id
+                        AND el.qtd_estoque <> 0), '[]') AS lotes
+      FROM p
+     WHERE p."saldoAtual" <> 0 OR EXISTS (SELECT 1 FROM estoque_lote el WHERE el.cod_rede = $1 AND el.cod_filial = $2
+                                            AND el.cod_reduzido = p.id AND el.qtd_estoque <> 0)
+     ORDER BY p.nome`, [rede, filial, Number(classe) || 0, String(lista || '').toUpperCase(), 'todos']);
+  return { produtos: rows };
+}

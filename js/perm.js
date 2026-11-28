@@ -17,6 +17,7 @@ export const MODULOS = [
   { id: 'crediario', nome: 'Crediário (consulta no Trier)', grupo: 'consultas' },
   { id: 'produtos', nome: 'Produtos (consulta no Trier)', grupo: 'consultas' },
   { id: 'orcamento', nome: 'Orçamento (preços do Trier, sem custo)', grupo: 'consultas' },
+  { id: 'controlados', nome: 'Controlados (conferência e contagem no Trier)', grupo: 'consultas' },
 ];
 
 export const PERFIS = {

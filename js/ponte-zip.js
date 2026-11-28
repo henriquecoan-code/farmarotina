@@ -6,7 +6,7 @@
 // Ao criar um arquivo novo na ponte/, acrescente aqui.
 export const ARQUIVOS_PONTE = [
   'LEIA-ME.txt', 'instalar.bat', 'inicio-automatico.bat', 'iniciar.bat', 'iniciar-oculto.vbs', 'parar.bat',
-  'servidor.js', 'consultas.js', 'banco.js', 'porta.js', 'explorar.js',
+  'servidor.js', 'consultas.js', 'banco.js', 'porta.js', 'explorar.js', 'atualizar.js', 'assinar.js', 'manifesto.json',
   'package.json', 'package-lock.json', 'config.exemplo.json',
 ];
 // Estes precisam de fim de linha do Windows (CRLF): o site publica com LF e o .bat falharia nos "goto"

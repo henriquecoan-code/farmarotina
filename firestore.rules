@@ -236,6 +236,47 @@ service cloud.firestore {
       allow read, write: if pode('pedido');
     }
 
+    // ---------- Controlados (consultas/controlados.html) ----------
+    // Conferência: um documento por movimento do Trier (id = s<operação> ou e<operação>), com conferido e anotação.
+    // Contagens do estoque por lote: um documento por contagem. Apagar só o admin.
+    // Quem grava é sempre quem está logado, com a hora do servidor (não dá para conferir "em nome" de outra pessoa),
+    // e só os campos conhecidos, com tamanho limitado.
+    function carimboControlados() {
+      return request.resource.data.atualizadoPor == request.auth.uid
+          && request.resource.data.atualizadoEm == request.time
+          && (resource != null || (request.resource.data.criadoPor == request.auth.uid && request.resource.data.criadoEm == request.time));
+    }
+    function carimboCampos() {
+      return ['atualizadoEm', 'atualizadoPor', 'atualizadoPorNome', 'atualizadoLocal', 'criadoEm', 'criadoPor', 'criadoPorNome', 'criadoLocal'];
+    }
+    function conferenciaValida() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(carimboCampos().concat(['conferido', 'tipo', 'obs', 'produtoId', 'produto', 'lista', 'classe', 'data',
+                'historico', 'documento', 'lote', 'cliente', 'paciente', 'receita', 'dataReceita', 'crm', 'medico', 'fornecedor',
+                'coluna', 'qtd', 'estoque', 'controladoNaNota', 'anonimizadoEm']))
+          && d.conferido is bool
+          && d.data is string && d.data.size() <= 20
+          && (!('obs' in d) || (d.obs is string && d.obs.size() <= 2000))
+          && (!('tipo' in d) || (d.tipo is string && d.tipo.size() <= 40));
+    }
+    function contagemValida() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(carimboCampos().concat(['data', 'classe', 'lista', 'itens', 'lotes', 'contados', 'comDiferenca']))
+          && d.data is string && d.data.size() == 10
+          && d.itens is list && d.itens.size() <= 5000
+          && d.lotes is int && d.contados is int && d.comDiferenca is int;
+    }
+    match /controlados_conferencia/{id} {
+      allow read: if pode('controlados');
+      allow create, update: if pode('controlados') && carimboControlados() && conferenciaValida();
+      allow delete: if admin();
+    }
+    match /controlados_contagens/{id} {
+      allow read: if pode('controlados');
+      allow create, update: if pode('controlados') && carimboControlados() && contagemValida();
+      allow delete: if admin();
+    }
+
     // ---------- Histórico de vendas (compras/historico.html) ----------
     // Um documento por mês (id = AAAA-MM). Reimportar o mês substitui; apagar só o admin.
     match /vendas_mensais/{mes} {

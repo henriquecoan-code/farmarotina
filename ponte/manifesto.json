@@ -1,0 +1,20 @@
+{
+  "manifesto": {
+    "versao": "2.1",
+    "arquivos": {
+      "servidor.js": "0eb0984b585b69495e9ee687fa67f0da1dfb483a194a82c3edc57368f94eef5e",
+      "consultas.js": "b9621329dfb74468df8cc78ea80678c0d84ee2a3b7a7437e6ec0972f6b654405",
+      "banco.js": "7bccea82de39b30d4d3d7caec2449249dd7b86788ac429f72616cbe6d2ac30d3",
+      "porta.js": "866de8f2c9ea4b585b55cdc54b3c78e43f5f2a95eda988fac43e4edb3ee6c55c",
+      "explorar.js": "8aab855a12df516fa85957828752eb8a7e5a0c01b1aa208c2ae65e014f932148",
+      "atualizar.js": "6ed35a986d2ff7360ef598614c4fb2b1dd5c1e6d63e12e06262c454f4d71ab93",
+      "assinar.js": "d99345f7471de01fa48838c7ea62d6cce1529ddddc6f09a2982080d86c9ad83d",
+      "package.json": "77dd8e990d486efddfcc7ca928a34f7c22fe10a19effef1b666777e9a807a1b2",
+      "package-lock.json": "1475eff96e3bd8e3da0b501d4b45edee97485bf7d145b481eb11a303102f9fa6",
+      "config.exemplo.json": "62a7eb2bf2d66d6d1a00475bb000182d35c58db2cc1cd9f6e34e5a73b34ee47b",
+      "LEIA-ME.txt": "bc35730084660999ffa33058487629a8aeee5e4c0e48868e3487d2dfd2f68262"
+    },
+    "assinadoEm": "2026-11-28T19:36:04.235Z"
+  },
+  "assinatura": "Gik7vNYYKaKm9qQ5kg+FyJGihvSyIzBjiV7AuyRv6hfjzdkt6ytA40INeV2kR/aLXtfEf0GbIzVsJJ/ZRKb/BQ=="
+}

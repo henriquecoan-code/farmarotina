@@ -641,7 +641,8 @@ async function abaClassificar(corpo) {
 
 // ---------- CSV ----------
 function baixarCSV(nome, linhas) {
-  const cel = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  // Texto que começa com = + - @ vira fórmula no Excel: vai com ' na frente (números ficam como estão)
+  const cel = (s) => { const t = typeof s === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : String(s ?? ''); return `"${t.replace(/"/g, '""')}"`; };
   const blob = new Blob(['﻿' + linhas.map((l) => l.map(cel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = html(`<a download="${esc(nome)}.csv"></a>`);
   a.href = URL.createObjectURL(blob);

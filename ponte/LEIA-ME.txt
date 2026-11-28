@@ -100,7 +100,18 @@ COMANDOS DO DIA A DIA (todos na pasta C:\FarmaRotinaPonte\ponte)
 
 ATUALIZAR A PONTE
 -----------------
-Quando o FarmaRotina avisar que a ponte está desatualizada:
+A partir da versão 2.0 a ponte se atualiza SOZINHA: uma vez por dia ela confere se há
+versão nova no site do FarmaRotina (GitHub). Se houver,
+baixa, confere a ASSINATURA do dono e os arquivos (se não baterem, recusa), guarda a
+versão anterior em  ponte\versao-anterior\ , testa a versão nova (se não abrir, volta
+sozinha para a anterior), fecha
+e reabre sozinha em 10 segundos. O que aconteceu fica no ponte.log.
+  - Atualizar na hora:  node atualizar.js  (dentro da pasta ponte) e depois reinicie a ponte.
+  - Voltar para a versão anterior: copie os arquivos de  ponte\versao-anterior\  para  ponte\ .
+  - Desligar a atualização automática: no config.json, "atualizarSozinha": false
+  - Os .bat/.vbs e o config.json nunca são trocados pela atualização automática.
+
+Para atualizar à mão (ou se a versão instalada for anterior à 2.0):
   1. Rode  parar.bat
   2. Baixe o zip de novo (FarmaRotina > Configurações > Ponte do Trier) e extraia
      em  C:\FarmaRotinaPonte , substituindo os arquivos.
