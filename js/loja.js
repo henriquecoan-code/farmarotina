@@ -31,7 +31,10 @@ export function proximosStatus(p) {
     ? { para: 'pronto_retirada', rotulo: 'Pronto para retirada' } : { para: 'enviado', rotulo: 'Saiu para entrega' };
   const cancelar = { para: 'cancelado', rotulo: 'Cancelar pedido', perigo: true };
   switch (p.status) {
-    case 'aguardando_pagamento': return [{ para: 'separando', rotulo: 'Iniciar separação' }, { para: 'pago', rotulo: 'Marcar como pago' }, cancelar];
+    case 'aguardando_pagamento':
+      // pago pelo site (cartão/Pix) e ainda sem aprovação: não se separa antes de pagar
+      if (p.pagamento !== 'na_entrega') return [{ para: 'pago', rotulo: 'Marcar como pago (recebido por fora)' }, cancelar];
+      return [{ para: 'separando', rotulo: 'Iniciar separação' }, { para: 'pago', rotulo: 'Marcar como pago' }, cancelar];
     case 'pago': return [{ para: 'separando', rotulo: 'Iniciar separação' }, cancelar];
     case 'separando': return [saida, cancelar];
     case 'enviado':
