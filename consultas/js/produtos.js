@@ -22,29 +22,160 @@ const precoTexto = (p) => (p.desconto > 0
   ? `<s class="mudo">${moeda(p.pmc)}</s> <span class="prod-desc">-${pct(p.desconto)}</span>`
   : `<span class="mudo">PMC ${moeda(p.pmc)}</span>`);
 
-async function pagina(main) {
-  const query = new URLSearchParams(location.hash.slice(1));
-  const id = Number(query.get('produto'));
+const idDoEndereco = () => Number(new URLSearchParams(location.hash.slice(1)).get('produto')) || 0;
+const ehCodigoBarras = (t) => /^\d{8,14}$/.test(t);
+
+// A página é montada uma vez: a barra de busca fica fixa no topo e só o corpo muda ao abrir um produto.
+// Na tela de um produto, os resultados aparecem numa lista suspensa embaixo da barra, para consultar
+// um produto atrás do outro sem voltar para a busca.
+function pagina(main) {
   main.innerHTML = '';
   main.append(html(`<div class="pagina produtos">
     <div class="pagina-topo">
       <h1>${icone('pill')} Produtos</h1>
       <div class="botoes"><button type="button" class="btn" data-imprimir title="Imprimir">${icone('printer')}<span class="some-celular"> Imprimir</span></button></div>
     </div>
-    <div class="prod-corpo"><div class="vazio">${icone('loader-2 girar')} Carregando…</div></div>
+    <div class="prod-barra so-tela">
+      <div class="filtros">
+        <div class="busca">${icone('search')}
+          <input type="search" placeholder="Nome, código ou código de barras" data-busca autocomplete="off" enterkeyhint="search"
+            aria-label="Buscar produto" title="Atalho: F2 ou /"></div>
+        <label class="check pequeno"><input type="checkbox" data-inativos><span>Incluir inativos</span></label>
+      </div>
+      <div class="prod-sugestoes lista" data-sugestoes hidden></div>
+    </div>
+    <div class="prod-corpo"></div>
   </div>`));
   $('[data-imprimir]', main).onclick = () => window.print();
+  const busca = montarBusca(main);
   const corpo = $('.prod-corpo', main);
-  try {
-    if (id) await abaProduto(corpo, id);
-    else abaBusca(corpo);
-  } catch (e) {
-    console.error(e);
-    corpo.innerHTML = telaErro(e);
+
+  async function desenharCorpo() {
+    const id = idDoEndereco();
+    busca.fechar();
+    try {
+      if (id) {
+        corpo.innerHTML = `<div class="vazio">${icone('loader-2 girar')} Carregando…</div>`;
+        await abaProduto(corpo, id);
+      } else {
+        corpo.innerHTML = '<div class="lista" data-resultado></div>';
+        busca.buscar();
+      }
+    } catch (e) {
+      console.error(e);
+      corpo.innerHTML = telaErro(e);
+    }
   }
+  window.addEventListener('hashchange', () => { window.scrollTo(0, 0); desenharCorpo(); });
+  corpo.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-voltar-busca]')) return;
+    busca.limpar();
+    location.hash = '';
+  });
+  if (!idDoEndereco()) busca.focar();
+  return desenharCorpo();
 }
 
 // ---------- busca ----------
+// Um campo só, para as duas telas. Na tela inicial os resultados vão para o corpo; com um produto aberto,
+// para a lista suspensa. ↑/↓ escolhem, Enter abre, Esc fecha; F2 ou / focam o campo.
+// Código de barras bipado com um único resultado abre direto, mas só quando foi digitado ou bipado agora
+// (antes, voltar para a busca refazia a busca do código e reabria o mesmo produto sem parar).
+function montarBusca(main) {
+  const input = $('[data-busca]', main);
+  const sugestoes = $('[data-sugestoes]', main);
+  const inativos = $('[data-inativos]', main);
+  input.value = estado.busca;
+  inativos.checked = estado.inativos;
+  let timer, pedido = 0, ultimo = null, ativa = -1;
+
+  const alvo = () => (idDoEndereco() ? sugestoes : $('[data-resultado]', main));
+  const linhas = () => $$('a.prod-linha', alvo() || main);
+  const fechar = () => { sugestoes.hidden = true; ativa = -1; };
+  const marcar = (i) => {
+    const ls = linhas();
+    if (!ls.length) return;
+    ativa = (i + ls.length) % ls.length;
+    ls.forEach((l, j) => l.classList.toggle('ativa', j === ativa));
+    ls[ativa].scrollIntoView({ block: 'nearest' });
+  };
+  const abrir = (id) => {
+    fechar();
+    // No computador o campo fica selecionado para o próximo bipe; no celular, não abre o teclado à toa
+    if (document.activeElement === input || matchMedia('(pointer: fine)').matches) { input.focus(); input.select(); }
+    else input.blur();
+    if (idDoEndereco() === Number(id)) return;
+    location.hash = `produto=${id}`;
+  };
+
+  async function buscar({ digitado = false } = {}) {
+    clearTimeout(timer);
+    estado.busca = input.value;
+    const termo = input.value.trim();
+    const el = alvo();
+    if (!el) return;
+    ativa = -1;
+    if (termo.length < 2) {
+      ultimo = null;
+      if (el === sugestoes) fechar();
+      else el.innerHTML = `<div class="vazio">${icone('search')} Digite pelo menos 2 letras do nome, o código ou bipe o código de barras.</div>`;
+      return;
+    }
+    const meu = ++pedido;
+    el.hidden = false;
+    el.innerHTML = `<div class="vazio">${icone('loader-2 girar')} Buscando…</div>`;
+    try {
+      const lista = await api(`/produtos?busca=${encodeURIComponent(termo)}${estado.inativos ? '&inativos=1' : ''}`);
+      if (meu !== pedido) return;
+      ultimo = termo;
+      if (digitado && lista.length === 1 && ehCodigoBarras(termo)) { abrir(lista[0].id); return; }
+      el.innerHTML = lista.length
+        ? lista.map(linhaBusca).join('') + (lista.length >= 40 ? '<div class="vazio mudo">Mostrando os 40 primeiros. Digite mais do nome para filtrar.</div>' : '')
+        : '<div class="vazio">Nenhum produto encontrado.</div>';
+      if (lista.length && el === sugestoes) marcar(0);
+    } catch (e) {
+      if (meu === pedido) el.innerHTML = telaErro(e);
+    }
+  }
+
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => buscar({ digitado: true }), 350); });
+  input.addEventListener('keydown', async (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (alvo() === sugestoes && sugestoes.hidden) { await buscar(); return; }
+      marcar(ativa + (e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'Escape') {
+      fechar();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      // O leitor de código de barras manda Enter logo depois dos números: busca na hora, sem esperar
+      if (ultimo !== input.value.trim() || (alvo() === sugestoes && sugestoes.hidden)) await buscar({ digitado: true });
+      const escolhida = linhas()[Math.max(ativa, 0)];
+      if (escolhida && location.hash !== escolhida.getAttribute('href')) abrir(escolhida.getAttribute('href').split('=')[1]);
+    }
+  });
+  inativos.onchange = () => { estado.inativos = inativos.checked; buscar(); };
+  // Clicar num resultado da lista suspensa abre o produto e deixa o campo pronto para a próxima busca
+  main.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-sugestoes] a.prod-linha, [data-resultado] a.prod-linha');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    abrir(a.getAttribute('href').split('=')[1]);
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.prod-barra')) fechar(); });
+  document.addEventListener('keydown', (e) => {
+    const digitando = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    if (e.key === 'F2' || (e.key === '/' && !digitando)) { e.preventDefault(); input.focus(); input.select(); }
+  });
+
+  return {
+    buscar, fechar,
+    focar: () => input.focus(),
+    limpar: () => { input.value = ''; estado.busca = ''; ultimo = null; input.focus(); },
+  };
+}
+
+
 // Uma linha por produto: código e nome à esquerda; laboratório, estoque, PMC/desconto e preço alinhados à direita
 function linhaBusca(p) {
   return `<a class="prod-linha ${p.ativo ? '' : 'inativo'}" href="#produto=${p.id}">
@@ -54,45 +185,6 @@ function linhaBusca(p) {
     <span class="prod-est ${p.estoque > 0 ? 'prod-tem' : 'prod-zero'}">${qtd(p.estoque)} <small>est.</small></span>
     <span class="prod-pmc">${precoTexto(p)}</span>
     <b class="prod-venda">${moeda(p.venda)}</b></a>`;
-}
-
-function abaBusca(corpo) {
-  corpo.innerHTML = `<div class="filtros"><div class="busca">${icone('search')}
-      <input type="search" placeholder="Nome, código ou código de barras" value="${esc(estado.busca)}" data-busca autocomplete="off" enterkeyhint="search"></div>
-      <label class="check pequeno"><input type="checkbox" data-inativos ${estado.inativos ? 'checked' : ''}><span>Incluir inativos</span></label></div>
-    <div class="lista" data-resultado></div>`;
-  const input = $('[data-busca]', corpo);
-  const resultado = $('[data-resultado]', corpo);
-  let timer, pedido = 0;
-
-  async function buscar() {
-    estado.busca = input.value;
-    const termo = input.value.trim();
-    if (termo.length < 2) {
-      resultado.innerHTML = `<div class="vazio">${icone('search')} Digite pelo menos 2 letras do nome, o código ou bipe o código de barras.</div>`;
-      return;
-    }
-    const meu = ++pedido;
-    resultado.innerHTML = `<div class="vazio">${icone('loader-2 girar')} Buscando…</div>`;
-    try {
-      const lista = await api(`/produtos?busca=${encodeURIComponent(termo)}${estado.inativos ? '&inativos=1' : ''}`);
-      if (meu !== pedido) return;
-      // Código de barras bipado com um único resultado: abre direto
-      if (lista.length === 1 && /^\d{8,14}$/.test(termo)) { location.hash = `produto=${lista[0].id}`; return; }
-      resultado.innerHTML = lista.length
-        ? lista.map(linhaBusca).join('') + (lista.length >= 40 ? '<div class="vazio mudo">Mostrando os 40 primeiros. Digite mais do nome para filtrar.</div>' : '')
-        : '<div class="vazio">Nenhum produto encontrado.</div>';
-    } catch (e) {
-      if (meu === pedido) resultado.innerHTML = telaErro(e);
-    }
-  }
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(buscar, 350); });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { const primeiro = $('a.prod-linha', resultado); if (primeiro) location.hash = primeiro.getAttribute('href'); }
-  });
-  $('[data-inativos]', corpo).onchange = (e) => { estado.inativos = e.target.checked; buscar(); };
-  input.focus();
-  buscar();
 }
 
 // ---------- produto + mesmo DCB ----------
@@ -106,7 +198,7 @@ async function abaProduto(corpo, id) {
     p.laboratorio && `<b>${esc(p.laboratorio)}</b>`, `Cód. ${p.id}`, p.ean && `EAN ${esc(p.ean)}`, p.local && `local ${esc(p.local)}`,
     p.alteracaoPreco && `preço alterado ${fmtData(p.alteracaoPreco)}`,
   ].filter(Boolean).join(' · ');
-  corpo.innerHTML = `<a class="voltar so-tela" href="#">${icone('arrow-left')} Buscar outro produto</a>
+  corpo.innerHTML = `<button type="button" class="voltar so-tela" data-voltar-busca>${icone('arrow-left')} Voltar para a lista de busca</button>
     <section class="cartao prod-cartao">
       <div class="prod-topo">
         <div><h2>${esc(p.nome)}${p.ativo ? '' : ' <span class="selo-texto">Inativo</span>'}</h2>
@@ -239,8 +331,5 @@ iniciar({
   atual: 'produtos',
   modulos: ['produtos'],
   titulo: 'a consulta de Produtos',
-  montar: async (main) => {
-    window.addEventListener('hashchange', () => { window.scrollTo(0, 0); pagina(main); });
-    await pagina(main);
-  },
+  montar: (main) => pagina(main),
 });

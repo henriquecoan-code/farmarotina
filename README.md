@@ -124,6 +124,7 @@ Item **Consultas Trier** no menu → `consultas/consulta.html`, uma área à par
 
 **Produtos** (`consultas/produtos.html`) — para gerência e compras:
 - busca por nome, código ou código de barras (bipar abre direto), com opção de incluir inativos; cada resultado mostra laboratório, estoque, **preço com desconto**, PMC e o % de desconto;
+- a **barra de busca fica fixa no topo**: com um produto aberto, o que se digita aparece numa lista suspensa (↑/↓ escolhem, Enter abre, Esc fecha), sem sair da página; depois de abrir, o texto fica selecionado para o próximo bipe; **F2** ou **/** focam a busca. "Voltar para a lista de busca" limpa o campo (antes, voltar de um código bipado reabria o mesmo produto);
 - no produto: PMC, desconto (padrão do cadastro, com o máximo), preço de venda, **custo de aquisição** (o custo real da última compra, com os descontos; o custo do cadastro aparece embaixo), margem sobre o preço com desconto e estoque com mínimo e curva;
 - tabela **Mesmo DCB** com os equivalentes e os filtros **Mesma concentração**, **Mesma apresentação** e **Com estoque**;
 - botão **Inf.** em cada produto: período editável (padrão **últimos 90 dias**, com atalhos 30/90/180/365), totais comprado e vendido e a média de venda por mês, e lado a lado as compras (fornecedor, desconto, custo) e as vendas **com o cliente** (link para o Crediário) do período.
