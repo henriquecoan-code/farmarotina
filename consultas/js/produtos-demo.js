@@ -17,13 +17,13 @@ const PRODUTOS = [
   [40200, 'PROTETOR SOLAR FPS50 120ML', 'NIVEA', null, null, 0, null, 6, 64.9, 41.0, 'C', 0],
 ].map(([id, nome, laboratorio, dcb, concentracao, forma, quantidade, estoque, pmc, custo, curva, desc]) => {
   const venda = Math.round(pmc * (1 - desc / 100) * 100) / 100;
-  return { id, nome, laboratorio, dcb, concentracao, forma, quantidade, estoque, pmc, venda, custo, curva, ativo: true,
+  return { id, nome, laboratorio, dcb, concentracao, forma, quantidade, estoque, pmc, venda, custo, curva, ativo: true, ean: `7896004${String(id).padStart(6, '0')}`,
     desconto: Math.round((pmc - venda) / pmc * 1000) / 10, margem: Math.round((venda - custo) / venda * 1000) / 10 };
 });
 const CLIENTES = [[1201, 'MARIA APARECIDA DA SILVA'], [null, null], [877, 'JOSE CARLOS PEREIRA'], [null, null], [1530, 'ANA PAULA SOUZA']];
 
 const DCBS = { '05432': 'LOSARTANA POTASSICA', '03121': 'DIPIRONA MONOIDRATADA' };
-const semDcb = ({ dcb, ...resto }) => resto;
+const semDcb = ({ dcb, ean, ...resto }) => resto;
 
 export function demoProdutos(caminho) {
   const url = new URL(caminho, 'http://demo');
@@ -31,7 +31,7 @@ export function demoProdutos(caminho) {
   if (!id) {
     const termo = (url.searchParams.get('busca') || '').toUpperCase().trim();
     const palavras = termo.split(/\s+/);
-    return PRODUTOS.filter((p) => String(p.id) === termo || palavras.every((w) => p.nome.includes(w))).map(semDcb);
+    return PRODUTOS.filter((p) => String(p.id) === termo || p.ean === termo || palavras.every((w) => p.nome.includes(w))).map(semDcb);
   }
   const p = PRODUTOS.find((x) => x.id === Number(id));
   if (!p) throw new Error('Produto não encontrado.');
@@ -53,9 +53,9 @@ export function demoProdutos(caminho) {
     };
   }
   return {
-    produto: { ...semDcb(p), codigo: String(p.id), dcb: p.dcb, nomeDcb: DCBS[p.dcb] || null, descontoMaximo: 70,
+    produto: { ...semDcb(p), ean: p.ean, codigo: String(p.id), dcb: p.dcb, nomeDcb: DCBS[p.dcb] || null, descontoMaximo: 70,
       custoCadastro: Math.round(p.pmc * 0.72 * 100) / 100, alteracaoPreco: diasAtras(30), descApresentacao: null, minimo: 2, demanda: 8,
-      ultimaEntrada: diasAtras(12), qtdUltimaEntrada: 6, ultimaSaida: diasAtras(1), local: 'G3', ean: '7896004708539' },
+      ultimaEntrada: diasAtras(12), qtdUltimaEntrada: 6, ultimaSaida: diasAtras(1), local: 'G3' },
     similares: p.dcb ? PRODUTOS.filter((x) => x.dcb === p.dcb).map(semDcb) : [],
     formas: FORMAS,
   };
