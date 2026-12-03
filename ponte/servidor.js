@@ -7,7 +7,7 @@ import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
 import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '2.2';
+const VERSAO = '2.3';
 const cfg = lerConfig();
 // PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
 const TESTE = process.env.PONTE_TESTE === '1';
@@ -120,6 +120,13 @@ async function responder(url, req) {
     const notas = String(url.searchParams.get('notas') || '').split(',').filter((n) => /^\d{1,9}$/.test(n)).map(Number);
     if (!notas.length || notas.length > 300) throw new ErroHttp(400, 'Informe de 1 a 300 notas.');
     return consultas.itensNotas(pool, opcoes, Number(partes[1]), [...new Set(notas)]);
+  }
+  if (partes[0] === 'clientes' && /^\d+$/.test(partes[1]) && partes[2] === 'saldo') {
+    const recibo = String(url.searchParams.get('recibo') || '');
+    if (!/^\d{1,9}$/.test(recibo)) throw new ErroHttp(400, 'Recibo inválido.');
+    const r = await consultas.itensSaldo(pool, opcoes, Number(partes[1]), Number(recibo));
+    if (!r) throw new ErroHttp(404, 'Saldo devedor não encontrado.');
+    return r;
   }
   if (partes[0] === 'clientes' && /^\d+$/.test(partes[1]) && partes[2] === 'cadastro') {
     const r = await consultas.cadastroCliente(pool, opcoes, Number(partes[1]));

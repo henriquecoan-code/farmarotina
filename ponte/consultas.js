@@ -154,6 +154,73 @@ export async function itensNotas(pool, { rede, filial }, clienteId, notas) {
   return rows.map((r) => ({ ...r, quantidade: Number(r.quantidade), total: Number(r.total) }));
 }
 
+// Itens que compõem um SALDO DEVEDOR (que não tem nota própria), até fechar o valor do saldo.
+// O saldo nasce de um pagamento parcial (num_seqrecorig). Esse recebimento baixou parcelas (cadcredi.num_seqrec) e
+// às vezes outros saldos, que por sua vez vieram de outro recebimento: segue a cadeia (em qualquer filial, porque
+// os saldos antigos vêm das filiais 1 e 2) e junta as notas das parcelas baixadas. Os itens mais recentes vêm
+// primeiro: o que ficou devendo é o que foi comprado por último. Conferido em 600 saldos abertos: a cadeia
+// cobre o valor em ~2/3; o resto (lançamentos antigos sem parcela) completa com as últimas compras no crediário
+// até a data do saldo, marcadas como aproximadas.
+const VALOR_ITEM = `round(i.vlr_total + coalesce(i.vlr_ratacrearred, 0) - coalesce(i.vlr_ratdescarred, 0), 2)`;
+export async function itensSaldo(pool, { rede, filial }, clienteId, recibo) {
+  const { rows: [saldo] } = await pool.query(`
+    SELECT vlr_receber AS valor, dat_refer AS data FROM cadslddv
+     WHERE cod_rede = $1 AND cod_filial = $2 AND cod_cliente = $3 AND num_seqrecorig = $4
+       AND dat_receb IS NULL AND dat_cancreceb IS NULL
+     ORDER BY dat_refer DESC LIMIT 1`, [rede, filial, clienteId, recibo]);
+  if (!saldo) return null;
+  const valor = Number(saldo.valor);
+  const { rows: rastreados } = await pool.query(`
+    WITH RECURSIVE rec(r, nivel, caminho) AS (
+      SELECT $3::int, 0, ARRAY[$3::int]
+      UNION ALL
+      SELECT s.num_seqrecorig, rec.nivel + 1, rec.caminho || s.num_seqrecorig FROM rec
+        JOIN cadslddv s ON s.cod_rede = $1 AND s.cod_cliente = $2 AND s.num_seqrec = rec.r AND s.num_seqrecorig IS NOT NULL
+       WHERE NOT s.num_seqrecorig = ANY(rec.caminho) AND rec.nivel < 200),
+    notas AS (SELECT DISTINCT c.cod_filial, c.num_nota FROM rec
+                JOIN cadcredi c ON c.cod_rede = $1 AND c.cod_cliente = $2 AND c.num_seqrec = rec.r)
+    SELECT i.num_nota AS nota, cv.dat_emissao AS data, i.cod_reduzido AS "produtoId", trim(p.nom_produto) AS produto,
+           i.qtd_produto AS quantidade, ${VALOR_ITEM} AS total
+      FROM notas n
+      JOIN cadivend i ON i.cod_rede = $1 AND i.cod_filial = n.cod_filial AND i.num_nota = n.num_nota AND coalesce(i.flg_excluido, 'N') <> 'S'
+      JOIN cadcvend cv ON cv.cod_rede = i.cod_rede AND cv.cod_filial = i.cod_filial AND cv.num_nota = i.num_nota
+      LEFT JOIN cadprodu p ON p.cod_reduzido = i.cod_reduzido
+     ORDER BY cv.dat_emissao DESC, i.num_nota DESC, i.num_sequencial DESC
+     LIMIT 300`, [rede, clienteId, recibo]);
+
+  const itens = [];
+  let falta = valor;
+  const pegar = (lista, aproximado) => {
+    for (const r of lista) {
+      if (falta <= 0.004) break;
+      const total = Number(r.total);
+      if (total <= 0) continue;
+      const considerado = r2(Math.min(total, falta));
+      falta = r2(falta - considerado);
+      itens.push({ ...r, quantidade: Number(r.quantidade), total, considerado, aproximado });
+    }
+  };
+  pegar(rastreados, false);
+  if (falta > 0.004) {
+    // Sem cadeia (ou cadeia curta): últimas compras no crediário até a data do saldo, fora as notas ainda em aberto
+    const usadas = [...new Set(itens.map((i) => i.nota))];
+    const { rows: ultimas } = await pool.query(`
+      SELECT i.num_nota AS nota, cv.dat_emissao AS data, i.cod_reduzido AS "produtoId", trim(p.nom_produto) AS produto,
+             i.qtd_produto AS quantidade, ${VALOR_ITEM} AS total
+        FROM cadcvend cv
+        JOIN cadivend i ON i.cod_rede = cv.cod_rede AND i.cod_filial = cv.cod_filial AND i.num_nota = cv.num_nota AND coalesce(i.flg_excluido, 'N') <> 'S'
+        LEFT JOIN cadprodu p ON p.cod_reduzido = i.cod_reduzido
+       WHERE cv.cod_rede = $1 AND cv.cod_cliente = $2 AND cv.dat_emissao <= $3 AND NOT cv.num_nota = ANY($4::int[])
+         AND EXISTS (SELECT 1 FROM cadcredi c WHERE c.cod_rede = cv.cod_rede AND c.cod_filial = cv.cod_filial AND c.num_nota = cv.num_nota)
+         AND NOT EXISTS (SELECT 1 FROM cadcredi c WHERE c.cod_rede = cv.cod_rede AND c.cod_filial = cv.cod_filial AND c.num_nota = cv.num_nota AND c.dat_receb IS NULL)
+       ORDER BY cv.dat_emissao DESC, i.num_nota DESC, i.num_sequencial DESC
+       LIMIT 300`, [rede, clienteId, saldo.data, usadas]);
+    pegar(ultimas, true);
+  }
+  itens.reverse(); // na folha, em ordem de data
+  return { valor, data: saldo.data, itens, semItens: r2(Math.max(falta, 0)) };
+}
+
 // Ficha de cadastro do cliente (botão "i" na busca do Crediário): identificação, contato e endereço.
 // fica de fora o que é sensível ou interno (senha, cartões, conta bancária, salário, foto).
 const texto = (v) => (typeof v === 'string' ? v.trim() || null : v);

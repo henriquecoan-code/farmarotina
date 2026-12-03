@@ -57,6 +57,9 @@
 .mini-tabela td.positivo, .metrica-valor.positivo { color: var(--ok); }
 .mini-tabela td.negativo, .metrica-valor.negativo { color: var(--perigo); }
 .tabela-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* Crediário: relatório "Produtos das notas" (cabeçalho de cada saldo devedor) */
+.cred-produtos-tabela tr.cred-grupo td { background: var(--superficie-2); font-size: 13px; }
+.area-impressao .cred-produtos-tabela tr.cred-grupo td { background: #eee; }
 /* barra de busca fixa da página: na tela de um produto, os resultados abrem numa lista suspensa */
 .prod-barra { position: relative; z-index: 15; }
 .prod-barra .busca { max-width: 560px; }
