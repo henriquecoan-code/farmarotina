@@ -48,6 +48,19 @@ export function demoCrediario(caminho) {
     return CLIENTES.filter((c) => c.nome.includes(termo) || String(c.id) === termo || c.cpf.replace(/\D/g, '').startsWith(termo.replace(/\D/g, '') || 'x'))
       .map(resumo).sort((a, b) => (b.parcelas > 0) - (a.parcelas > 0) || a.nome.localeCompare(b.nome));
   }
+  if (p0 === 'clientes' && p2 === 'itens') {
+    const c = CLIENTES.find((x) => x.id === Number(p1));
+    const notas = new Set((url.searchParams.get('notas') || '').split(',').map(Number));
+    const PROD = [[25352, 'LOSARTANA POT 50MG 30CP REV', 6.68], [40100, 'DIPIRONA 500MG/ML GTS 20ML', 5.59], [40200, 'PROTETOR SOLAR FPS50 120ML', 64.9],
+      [40101, 'DIPIRONA 1G 10CP', 8.42], [12001, 'COZAAR 50MG 30CP REV', 98.4]];
+    // Para cada nota marcada: 2 ou 3 itens fictícios, emitidos no dia da 1ª parcela
+    return [...new Map(parcelasDe(c || { parcelas: [] }).filter((p) => notas.has(p.nota)).map((p) => [p.nota, p])).values()]
+      .sort((a, b) => a.emissao.localeCompare(b.emissao))
+      .flatMap((p) => PROD.filter((_, j) => (p.nota + j) % 2 === 0).slice(0, 3).map(([produtoId, produto, preco], j) => {
+        const quantidade = 1 + ((p.nota + j) % 3);
+        return { nota: p.nota, data: p.emissao, produtoId, produto, quantidade, total: Math.round(preco * quantidade * 100) / 100 };
+      }));
+  }
   if (p0 === 'clientes' && p2 === 'cadastro') {
     const c = CLIENTES.find((x) => x.id === Number(p1));
     if (!c) throw new Error('Cliente não encontrado.');

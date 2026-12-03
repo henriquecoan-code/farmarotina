@@ -3,7 +3,8 @@
 // Navegação pelo endereço: crediario.html#cliente=123, #aba=recebimentos, #aba=atrasados
 import { NOME_FARMACIA } from '../../js/config.js';
 import { linkWhatsapp } from '../../js/agenda.js';
-import { $, $$, esc, html, icone, fmtData, fmtMoeda, hoje, normalizar, abrirDialogo, toast } from '../../js/util.js';
+import { imprimirFolha } from '../../js/export.js';
+import { $, $$, esc, html, icone, fmtData, fmtMoeda, fmtNum, hoje, normalizar, abrirDialogo, toast } from '../../js/util.js';
 import { iniciar, api as apiPonte, telaErro } from './comum.js';
 
 const api = (caminho) => apiPonte(caminho, 'crediario');
@@ -171,7 +172,8 @@ async function abaCliente(corpo, id) {
       <div class="temp-dia-titulo"><b>Parcelas em aberto</b>
         <span class="botoes so-tela"><button type="button" class="btn pequeno" data-marcar="vencidas">Marcar vencidas</button>
         <button type="button" class="btn pequeno" data-marcar="todas">Todas</button>
-        <button type="button" class="btn pequeno" data-marcar="nenhuma">Limpar</button></span></div>
+        <button type="button" class="btn pequeno" data-marcar="nenhuma">Limpar</button>
+        <button type="button" class="btn pequeno" data-produtos title="Produtos vendidos nas notas marcadas (sem marcar nenhuma: todas)">${icone('list-details')} <span data-produtos-rot>Produtos das notas</span></button></span></div>
       <table class="mini-tabela">
         <thead><tr><th class="so-tela"></th><th>Vencimento</th><th>Nota / parcela</th><th class="some-celular">Emissão</th>
           <th class="num">Valor</th><th class="num some-celular">Juros</th><th class="num">Total hoje</th></tr></thead>
@@ -212,6 +214,8 @@ async function abaCliente(corpo, id) {
   const atualizar = () => {
     const marcadas = caixas.filter((x) => x.checked).map((x) => parcelas[x.dataset.i]);
     caixas.forEach((x) => x.closest('tr').classList.toggle('marcada', x.checked));
+    const rot = $('[data-produtos-rot]', corpo);
+    if (rot) rot.textContent = marcadas.length ? 'Produtos das marcadas' : 'Produtos das notas';
     const linha = $('.cred-marcadas', corpo);
     if (!linha) return;
     linha.hidden = !marcadas.length;
@@ -231,6 +235,43 @@ async function abaCliente(corpo, id) {
     const x = $('input[data-i]', tr);
     if (x) tr.addEventListener('click', (e) => { if (e.target !== x) { x.checked = !x.checked; atualizar(); } });
   });
+  const btnProdutos = $('[data-produtos]', corpo);
+  if (btnProdutos) btnProdutos.onclick = () => {
+    const marcadas = caixas.filter((x) => x.checked).map((x) => parcelas[x.dataset.i]);
+    relatorioProdutos(c, marcadas.length ? marcadas : parcelas, !!marcadas.length);
+  };
+}
+
+// ---------- Produtos das notas (relatório Data | Produto | Qtd. | Valor total) ----------
+// Uma nota com várias parcelas entra uma vez só. Saldo devedor não tem nota de venda, então fica de fora.
+async function relatorioProdutos(c, escolhidas, soMarcadas) {
+  const notas = [...new Set(escolhidas.filter((p) => !p.saldo && p.nota).map((p) => p.nota))];
+  const conteudo = html(`<div class="cred-produtos"><div data-dados><div class="vazio">${icone('loader-2 girar')} Carregando…</div></div></div>`);
+  abrirDialogo(`Produtos ${soMarcadas ? 'das notas marcadas' : 'das notas em aberto'}`, conteudo);
+  const dados = $('[data-dados]', conteudo);
+  if (!notas.length) {
+    dados.innerHTML = `<div class="vazio">${icone('info-circle')} Saldo devedor não tem nota de venda. Marque parcelas de notas para ver os produtos.</div>`;
+    return;
+  }
+  let itens;
+  try {
+    itens = await api(`/clientes/${c.id}/itens?notas=${notas.join(',')}`);
+  } catch (e) { dados.innerHTML = telaErro(e); return; }
+  const saldos = escolhidas.filter((p) => p.saldo).length;
+  const descricao = `${c.nome} · ${notas.length} nota(s): ${notas.join(', ')}`;
+  const tabela = `<table class="mini-tabela cred-produtos-tabela">
+      <thead><tr><th>Data</th><th>Nome do produto</th><th class="num">Quantidade</th><th class="num">Valor total</th></tr></thead>
+      <tbody>${itens.map((i) => `<tr><td>${fmtData(i.data)}<small>nota ${i.nota}</small></td><td>${esc(i.produto || `Produto ${i.produtoId}`)}</td>
+        <td class="num">${fmtNum(i.quantidade, i.quantidade % 1 ? 2 : 0)}</td><td class="num">${moeda(i.total)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="vazio-cel">Nenhum produto encontrado nessas notas.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="2"><b>Total</b></td><td class="num"><b>${fmtNum(soma(itens, 'quantidade'), 0)}</b></td>
+        <td class="num"><b>${moeda(soma(itens, 'total'))}</b></td></tr></tfoot></table>`;
+  dados.innerHTML = `<p class="mudo pequeno">${esc(descricao)}</p>
+    <div class="tabela-rolagem">${tabela}</div>
+    <p class="mudo pequeno">Valores da venda (com desconto). O total pode diferir do que está em aberto se parte da nota já foi paga ou se houve entrada.
+      ${saldos ? ` ${saldos} saldo(s) devedor(es) marcado(s) ficaram de fora, porque não têm nota de venda.` : ''}</p>
+    <div class="botoes"><button type="button" class="btn primario" data-imprimir-produtos>${icone('printer')} Imprimir</button></div>`;
+  $('[data-imprimir-produtos]', dados).onclick = () => imprimirFolha('Produtos comprados no crediário', `${NOME_FARMACIA} · ${descricao}`, tabela, ' ');
 }
 
 // ---------- Ficha de cadastro (botão "i") ----------

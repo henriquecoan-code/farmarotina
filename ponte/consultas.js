@@ -134,6 +134,26 @@ export async function cliente(pool, { rede, filial, carencia }, id) {
   return { cliente: cli, parcelas, pagamentos, carencia };
 }
 
+// Produtos das notas marcadas no Crediário (relatório Data | Produto | Qtd. | Valor total).
+// cadcredi.num_nota = cadcvend.num_nota (conferido: todas as notas em aberto têm venda e itens, do mesmo cliente).
+// Valor do item = vlr_total + rateio do arredondamento da nota (vlr_ratacrearred − vlr_ratdescarred): assim a soma
+// dos itens bate com o tot_nota (sem o rateio, ~4% das notas ficavam com diferença de centavos a alguns reais).
+// Só notas do próprio cliente, mesmo que outro número venha no pedido.
+export async function itensNotas(pool, { rede, filial }, clienteId, notas) {
+  if (!notas.length) return [];
+  const { rows } = await pool.query(`
+    SELECT i.num_nota AS nota, cv.dat_emissao AS data, i.cod_reduzido AS "produtoId", trim(p.nom_produto) AS produto,
+           i.qtd_produto AS quantidade,
+           round(i.vlr_total + coalesce(i.vlr_ratacrearred, 0) - coalesce(i.vlr_ratdescarred, 0), 2) AS total
+      FROM cadivend i
+      JOIN cadcvend cv ON cv.cod_rede = i.cod_rede AND cv.cod_filial = i.cod_filial AND cv.num_nota = i.num_nota
+      LEFT JOIN cadprodu p ON p.cod_reduzido = i.cod_reduzido
+     WHERE i.cod_rede = $1 AND i.cod_filial = $2 AND cv.cod_cliente = $3 AND i.num_nota = ANY($4::int[])
+       AND coalesce(i.flg_excluido, 'N') <> 'S'
+     ORDER BY cv.dat_emissao, i.num_nota, i.num_sequencial`, [rede, filial, clienteId, notas]);
+  return rows.map((r) => ({ ...r, quantidade: Number(r.quantidade), total: Number(r.total) }));
+}
+
 // Ficha de cadastro do cliente (botão "i" na busca do Crediário): identificação, contato e endereço.
 // fica de fora o que é sensível ou interno (senha, cartões, conta bancária, salário, foto).
 const texto = (v) => (typeof v === 'string' ? v.trim() || null : v);
