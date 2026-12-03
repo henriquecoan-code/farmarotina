@@ -61,6 +61,20 @@ export function demoCrediario(caminho) {
         return { nota: p.nota, data: p.emissao, produtoId, produto, quantidade, total: Math.round(preco * quantidade * 100) / 100 };
       }));
   }
+  if (p0 === 'clientes' && p2 === 'saldo') {
+    const c = CLIENTES.find((x) => x.id === Number(p1));
+    const s = parcelasDe(c || { parcelas: [] }).find((p) => p.saldo && p.reciboOrigem === Number(url.searchParams.get('recibo')));
+    if (!s) throw new Error('Saldo devedor não encontrado.');
+    // Fictício: uma compra rastreada (fecha parte) e a anterior completa o valor, entrando só em parte
+    const itens = [
+      { nota: 3977, data: dia(70), produtoId: 40101, produto: 'DIPIRONA 1G 10CP', quantidade: 2, total: 16.84, aproximado: false },
+      { nota: 3977, data: dia(70), produtoId: 12001, produto: 'COZAAR 50MG 30CP REV', quantidade: 1, total: 98.4, aproximado: false },
+    ];
+    let falta = s.valor;
+    const usados = itens.map((i) => { const considerado = Math.round(Math.min(i.total, falta) * 100) / 100; falta = Math.round((falta - considerado) * 100) / 100; return { ...i, considerado }; })
+      .filter((i) => i.considerado > 0);
+    return { valor: s.valor, data: s.emissao, itens: usados, semItens: 0 };
+  }
   if (p0 === 'clientes' && p2 === 'cadastro') {
     const c = CLIENTES.find((x) => x.id === Number(p1));
     if (!c) throw new Error('Cliente não encontrado.');

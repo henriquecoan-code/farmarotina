@@ -173,7 +173,7 @@ async function abaCliente(corpo, id) {
         <span class="botoes so-tela"><button type="button" class="btn pequeno" data-marcar="vencidas">Marcar vencidas</button>
         <button type="button" class="btn pequeno" data-marcar="todas">Todas</button>
         <button type="button" class="btn pequeno" data-marcar="nenhuma">Limpar</button>
-        <button type="button" class="btn pequeno" data-produtos title="Produtos vendidos nas notas marcadas (sem marcar nenhuma: todas)">${icone('list-details')} <span data-produtos-rot>Produtos das notas</span></button></span></div>
+        <button type="button" class="btn pequeno" data-produtos title="Produtos vendidos nas parcelas e saldos marcados (sem marcar nenhum: tudo em aberto)">${icone('list-details')} <span data-produtos-rot>Produtos das notas</span></button></span></div>
       <table class="mini-tabela">
         <thead><tr><th class="so-tela"></th><th>Vencimento</th><th>Nota / parcela</th><th class="some-celular">Emissão</th>
           <th class="num">Valor</th><th class="num some-celular">Juros</th><th class="num">Total hoje</th></tr></thead>
@@ -243,33 +243,62 @@ async function abaCliente(corpo, id) {
 }
 
 // ---------- Produtos das notas (relatório Data | Produto | Qtd. | Valor total) ----------
-// Uma nota com várias parcelas entra uma vez só. Saldo devedor não tem nota de venda, então fica de fora.
+// Uma nota com várias parcelas entra uma vez só. Saldo devedor não tem nota própria: a ponte (2.3) segue os
+// pagamentos parciais até as notas de origem e devolve os itens mais recentes até fechar o valor do saldo
+// (o último item pode entrar só em parte). Sem origem rastreável, usa as últimas compras no crediário (aproximado).
+const qtdTxt = (n) => fmtNum(n, n % 1 ? 2 : 0);
+const linhaItem = (i, valor, extra = '') => `<tr><td>${fmtData(i.data)}<small>nota ${i.nota}</small></td>
+  <td>${esc(i.produto || `Produto ${i.produtoId}`)}${extra}</td>
+  <td class="num">${qtdTxt(i.quantidade)}</td><td class="num">${moeda(valor)}</td></tr>`;
+
 async function relatorioProdutos(c, escolhidas, soMarcadas) {
   const notas = [...new Set(escolhidas.filter((p) => !p.saldo && p.nota).map((p) => p.nota))];
+  const saldos = escolhidas.filter((p) => p.saldo && p.reciboOrigem);
   const conteudo = html(`<div class="cred-produtos"><div data-dados><div class="vazio">${icone('loader-2 girar')} Carregando…</div></div></div>`);
-  abrirDialogo(`Produtos ${soMarcadas ? 'das notas marcadas' : 'das notas em aberto'}`, conteudo);
+  abrirDialogo(`Produtos ${soMarcadas ? 'das parcelas marcadas' : 'do que está em aberto'}`, conteudo);
   const dados = $('[data-dados]', conteudo);
-  if (!notas.length) {
-    dados.innerHTML = `<div class="vazio">${icone('info-circle')} Saldo devedor não tem nota de venda. Marque parcelas de notas para ver os produtos.</div>`;
-    return;
-  }
-  let itens;
+  let itens = [];
+  let grupos = [];
   try {
-    itens = await api(`/clientes/${c.id}/itens?notas=${notas.join(',')}`);
+    if (notas.length) itens = await api(`/clientes/${c.id}/itens?notas=${notas.join(',')}`);
+    grupos = await Promise.all(saldos.map(async (p) => {
+      try { return { p, r: await api(`/clientes/${c.id}/saldo?recibo=${p.reciboOrigem}`) }; } catch (e) { return { p, erro: e }; }
+    }));
   } catch (e) { dados.innerHTML = telaErro(e); return; }
-  const saldos = escolhidas.filter((p) => p.saldo).length;
-  const descricao = `${c.nome} · ${notas.length} nota(s): ${notas.join(', ')}`;
+
+  // Saldos: um bloco por saldo, com os itens que fecham o valor
+  let totalSaldos = 0, qtdSaldos = 0, temAproximado = false, falhou = false;
+  const blocos = grupos.map(({ p, r, erro }) => {
+    const titulo = `<tr class="cred-grupo"><td colspan="4"><b>Saldo devedor de ${fmtData(p.emissao)}</b> · ${moeda(p.valor)}</td></tr>`;
+    if (erro || !r) {
+      falhou = true;
+      totalSaldos += p.valor;
+      return `${titulo}<tr><td colspan="3" class="mudo">Não consegui buscar os itens deste saldo${erro ? ` (${esc(erro.message)})` : ''}.</td><td class="num">${moeda(p.valor)}</td></tr>`;
+    }
+    totalSaldos += r.valor;
+    qtdSaldos += soma(r.itens, 'quantidade');
+    temAproximado ||= r.itens.some((i) => i.aproximado);
+    return titulo + r.itens.map((i) => linhaItem(i, i.considerado,
+      `${i.considerado < i.total - 0.004 ? `<small>parte de ${moeda(i.total)}</small>` : ''}${i.aproximado ? '<small>* compra anterior ao saldo</small>' : ''}`)).join('')
+      + (r.semItens > 0 ? `<tr><td colspan="3" class="mudo">Sem itens identificados</td><td class="num">${moeda(r.semItens)}</td></tr>` : '');
+  }).join('');
+
+  const partes = [notas.length ? `${notas.length} nota(s): ${notas.join(', ')}` : '', saldos.length ? `${saldos.length} saldo(s) devedor(es)` : ''].filter(Boolean);
+  const descricao = `${c.nome} · ${partes.join(' + ') || 'nada marcado'}`;
   const tabela = `<table class="mini-tabela cred-produtos-tabela">
       <thead><tr><th>Data</th><th>Nome do produto</th><th class="num">Quantidade</th><th class="num">Valor total</th></tr></thead>
-      <tbody>${itens.map((i) => `<tr><td>${fmtData(i.data)}<small>nota ${i.nota}</small></td><td>${esc(i.produto || `Produto ${i.produtoId}`)}</td>
-        <td class="num">${fmtNum(i.quantidade, i.quantidade % 1 ? 2 : 0)}</td><td class="num">${moeda(i.total)}</td></tr>`).join('')
-        || '<tr><td colspan="4" class="vazio-cel">Nenhum produto encontrado nessas notas.</td></tr>'}</tbody>
-      <tfoot><tr><td colspan="2"><b>Total</b></td><td class="num"><b>${fmtNum(soma(itens, 'quantidade'), 0)}</b></td>
-        <td class="num"><b>${moeda(soma(itens, 'total'))}</b></td></tr></tfoot></table>`;
+      <tbody>${notas.length && saldos.length ? '<tr class="cred-grupo"><td colspan="4"><b>Notas</b></td></tr>' : ''}
+        ${itens.map((i) => linhaItem(i, i.total)).join('')}
+        ${notas.length && !itens.length ? '<tr><td colspan="4" class="vazio-cel">Nenhum produto encontrado nessas notas.</td></tr>' : ''}
+        ${blocos}</tbody>
+      <tfoot><tr><td colspan="2"><b>Total</b></td><td class="num"><b>${qtdTxt(soma(itens, 'quantidade') + qtdSaldos)}</b></td>
+        <td class="num"><b>${moeda(soma(itens, 'total') + totalSaldos)}</b></td></tr></tfoot></table>`;
   dados.innerHTML = `<p class="mudo pequeno">${esc(descricao)}</p>
-    <div class="tabela-rolagem">${tabela}</div>
-    <p class="mudo pequeno">Valores da venda (com desconto). O total pode diferir do que está em aberto se parte da nota já foi paga ou se houve entrada.
-      ${saldos ? ` ${saldos} saldo(s) devedor(es) marcado(s) ficaram de fora, porque não têm nota de venda.` : ''}</p>
+    ${notas.length || saldos.length ? `<div class="tabela-rolagem">${tabela}</div>` : `<div class="vazio">Nada para mostrar.</div>`}
+    <p class="mudo pequeno">Valores da venda (com desconto). O total das notas pode diferir do que está em aberto se parte já foi paga ou se houve entrada.
+      ${saldos.length ? ' No saldo devedor entram os itens mais recentes das compras que ele carrega, até fechar o valor; o último pode entrar só em parte.' : ''}
+      ${temAproximado ? ' * Sem como rastrear a origem, foram usadas as últimas compras no crediário antes do saldo.' : ''}
+      ${falhou ? ' Atualize a ponte para ver os itens dos saldos.' : ''}</p>
     <div class="botoes"><button type="button" class="btn primario" data-imprimir-produtos>${icone('printer')} Imprimir</button></div>`;
   $('[data-imprimir-produtos]', dados).onclick = () => imprimirFolha('Produtos comprados no crediário', `${NOME_FARMACIA} · ${descricao}`, tabela, ' ');
 }
