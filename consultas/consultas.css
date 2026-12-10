@@ -58,8 +58,19 @@
 .mini-tabela td.negativo, .metrica-valor.negativo { color: var(--perigo); }
 .tabela-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 /* Crediário: relatório "Produtos das notas" (cabeçalho de cada saldo devedor) */
-.cred-produtos-tabela tr.cred-grupo td { background: var(--superficie-2); font-size: 13px; }
-.area-impressao .cred-produtos-tabela tr.cred-grupo td { background: #eee; }
+/* compacta: uma linha por item, com o número da nota ao lado da data */
+.cred-produtos-tabela { font-size: 13px; }
+.cred-produtos-tabela th, .cred-produtos-tabela td { padding: 4px 10px; vertical-align: middle; line-height: 1.3; }
+.cred-produtos-tabela td small { display: inline; margin-left: 6px; font-size: 11px; }
+.cred-produtos-tabela td:first-child { white-space: nowrap; }
+.cred-produtos-tabela tr.cred-grupo td { background: var(--superficie-2); font-size: 12px; padding: 3px 10px; }
+.cred-produtos > p { margin: 4px 0; }
+@media print {
+  .area-impressao .cred-produtos-tabela th, .area-impressao .cred-produtos-tabela td { padding: 2px 5px; vertical-align: middle; }
+  .area-impressao .cred-produtos-tabela .num { text-align: right; }
+  .area-impressao .cred-produtos-tabela td small { display: inline; margin-left: 4px; color: #555; }
+  .area-impressao .cred-produtos-tabela tr.cred-grupo td { background: #eee; }
+}
 /* barra de busca fixa da página: na tela de um produto, os resultados abrem numa lista suspensa */
 .prod-barra { position: relative; z-index: 15; }
 .prod-barra .busca { max-width: 560px; }
