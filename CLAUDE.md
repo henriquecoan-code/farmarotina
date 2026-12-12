@@ -8,7 +8,7 @@ App (PWA) da Farmácia São Benedito para rotinas, registros de saúde, trocas, 
 **Estrutura:**
 - `js/`: app principal; um schema por módulo em `js/modulos/`, telas genéricas em `js/paginas/`.
 - `consultas/`: páginas que leem o Trier pela ponte.
-- `compras/`: pedido e histórico de vendas.
+- `compras/`: código do pedido e do histórico de vendas (as páginas ficam em `consultas/pedido.html` e `consultas/historico.html`).
 - `ponte/`: servidor local do Trier.
 - `firestore.rules`: segurança.
 

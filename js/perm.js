@@ -9,8 +9,9 @@ export const MODULOS = [
   { id: 'fornecedores', nome: 'Fornecedores' },
   { id: 'pops', nome: 'POPs (leitura)' },
   { id: 'rotinas', nome: 'Rotinas (mensais, semanais…)' },
-  { id: 'pedido', nome: 'Pedido de compras' },
-  { id: 'historico', nome: 'Histórico de vendas' },
+  // Pedido e Histórico ficam dentro das Consultas Trier (consultas/pedido.html e consultas/historico.html)
+  { id: 'pedido', nome: 'Pedido de compras', grupo: 'consultas' },
+  { id: 'historico', nome: 'Histórico de vendas', grupo: 'consultas' },
   // Pedidos do site da farmácia (ficam no Supabase da loja; página separada loja/pedidos.html)
   { id: 'loja', nome: 'Pedidos da loja online' },
   // Consultas ao sistema da farmácia (Trier), na página separada consultas/consulta.html

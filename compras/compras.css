@@ -122,3 +122,9 @@
   .filtros-pedido select, .filtros-pedido .filtro-texto { flex: 1 1 45%; max-width: none; }
   .filtros-pedido .filtro-texto input { width: 100%; max-width: none; }
 }
+
+/* Sugestão: período em duas linhas (de / até), cada uma com data e horário; embaixo, o botão e o último aplicado */
+.periodo-pedido { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 6px 8px; }
+.periodo-pedido input[type="time"] { width: 104px; }
+.periodo-aplicar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.parametros .periodo-pedido + .periodo-aplicar { flex-basis: auto; }

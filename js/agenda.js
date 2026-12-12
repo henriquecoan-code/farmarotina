@@ -5,6 +5,14 @@ import * as config from './config.js';
 import { carregarRef } from './form.js';
 import { esc, icone, hoje, fmtData, normalizar, agoraLocal, toast, mensagemErro } from './util.js';
 import { calcularProxima } from './modulos/saude.js';
+import { proximaPendente } from './doses.js';
+
+// Número da próxima dose: a primeira não concluída da lista, ou a seguinte à deste registro
+export function proximaDose(d) {
+  if (d.doses?.length) return proximaPendente(d.doses)?.n ?? null;
+  return d.dose ? d.dose + 1 : null;
+}
+const textoDose = (d) => { const n = proximaDose(d); return n ? `dose ${n}${d.totalDoses ? ` de ${d.totalDoses}` : ''}` : ''; };
 
 const DIA = 86_400_000;
 const meioDia = (iso) => new Date(`${String(iso).slice(0, 10)}T12:00`);
@@ -89,6 +97,14 @@ const COPIAR = ['clienteId', 'clienteNome', 'medicamento', 'lote', 'validade', '
   'prescritor', 'registroProf', 'intervalo', 'intervaloDias', 'totalDoses'];
 
 export async function registrarAplicacao(schemaId, d) {
+  // Registro com a lista de aplicações: marca a próxima dose como concluída no próprio registro
+  const pendente = proximaPendente(d.doses);
+  if (pendente) {
+    const doses = d.doses.map((x) => (x.n === pendente.n ? { ...x, feita: true } : x));
+    const mudanca = dadosDoses(doses);
+    await db.atualizar(schemaId, d.id, mudanca);
+    return mudanca;
+  }
   const vals = Object.fromEntries(COPIAR.map((k) => [k, d[k] ?? null]));
   vals.dataHora = agoraLocal();
   vals.dose = d.dose ? d.dose + 1 : null;
@@ -111,7 +127,7 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try {
     const d = await db.obter(b.dataset.schema, b.dataset.id);
-    const dose = d.dose ? ` (dose ${d.dose + 1}${d.totalDoses ? ` de ${d.totalDoses}` : ''})` : '';
+    const dose = textoDose(d) ? ` (${textoDose(d)})` : '';
     if (!confirm(`Registrar a aplicação de hoje para ${d.clienteNome || 'o cliente'}${dose}?`)) { b.disabled = false; return; }
     const novo = await registrarAplicacao(b.dataset.schema, d);
     toast(novo.proxima ? `Aplicação registrada. Próxima: ${fmtData(novo.proxima)}` : 'Aplicação registrada. Tratamento concluído.', 'ok');
@@ -134,7 +150,7 @@ export function cartaoPrazo({ data, titulo, sub, href, etiqueta, genero, acoes =
 }
 
 export function cartaoAgenda(schemaId, d, telefone, etiqueta = '') {
-  const dose = d.totalDoses && d.dose ? `dose ${d.dose + 1} de ${d.totalDoses}` : d.dose ? `dose ${d.dose + 1}` : '';
+  const dose = textoDose(d);
   return cartaoPrazo({
     data: d.proxima, etiqueta, titulo: d.clienteNome || 'Sem cliente',
     sub: [d.medicamento, dose].filter(Boolean).join(' · '), href: `#/m/${schemaId}/${d.id}`,
@@ -150,11 +166,19 @@ export async function listarAgendadas(schemaId) {
 
 // Ao salvar: marca se o registro tem uma próxima aplicação em aberto.
 export function prepararAgenda(vals, anterior) {
+  // Com a lista de aplicações, a próxima é sempre a primeira dose não concluída
+  if (vals.doses?.length) return { ...vals, ...dadosDoses(vals.doses) };
   const jaConcluida = !!anterior?.agendaConcluida && anterior.proxima === vals.proxima;
   return { ...vals, agendaPendente: !!vals.proxima && !jaConcluida, agendaConcluida: jaConcluida };
 }
 
-export const encerrarAgenda = (schemaId, id) => db.atualizar(schemaId, id, { agendaPendente: false, agendaConcluida: true });
+// Campos que mudam junto com a lista de doses: a lista, a próxima data e se ainda há aplicação pendente
+export function dadosDoses(doses) {
+  const prox = proximaPendente(doses);
+  return { doses, proxima: prox?.data || null, agendaPendente: !!prox, agendaConcluida: !prox };
+}
+
+export const encerrarAgenda =(schemaId, id) => db.atualizar(schemaId, id, { agendaPendente: false, agendaConcluida: true });
 
 // Depois de registrar uma aplicação, dá baixa no agendamento que ela cumpre:
 // o de origem (botão "Registrar") e outros em aberto do mesmo cliente e medicamento.

@@ -7,7 +7,7 @@ import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
 import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '2.3';
+const VERSAO = '2.4';
 const cfg = lerConfig();
 // PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
 const TESTE = process.env.PONTE_TESTE === '1';
@@ -168,7 +168,13 @@ async function responder(url, req) {
     const de = url.searchParams.get('de') || new Date(Date.parse(ate) - 29 * 864e5).toISOString().slice(0, 10);
     if (!DATA.test(de) || !DATA.test(ate) || ate < de) throw new ErroHttp(400, 'Datas inválidas.');
     if (Date.parse(ate) - Date.parse(de) > 366 * 864e5) throw new ErroHttp(400, 'Escolha um período de no máximo 1 ano.');
-    return consultas.comprasProdutos(pool, opcoes, de, ate);
+    // Horário opcional (HH:MM) no começo e no fim do período (ponte 2.4)
+    const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const horaDe = url.searchParams.get('horaDe') || '00:00';
+    const horaAte = url.searchParams.get('horaAte') || '23:59';
+    if (!HORA.test(horaDe) || !HORA.test(horaAte)) throw new ErroHttp(400, 'Horário inválido.');
+    if (`${de}T${horaDe}` > `${ate}T${horaAte}`) throw new ErroHttp(400, 'O início do período está depois do fim.');
+    return consultas.comprasProdutos(pool, opcoes, de, ate, horaDe, horaAte);
   }
   if (partes[0] === 'atrasados') {
     const dias = Math.max(1, Math.min(3650, Number(url.searchParams.get('dias')) || 1));

@@ -4,7 +4,8 @@ import { schemaPorId } from '../modulos/index.js';
 import { fmtValor, campoVisivel, htmlAlerta, limparCacheRef } from '../form.js';
 import { renderAnexos } from '../anexos.js';
 import { linhaRegistro, botaoAcaoRapida } from './lista.js';
-import { telefones, textoQuando, situacao, botaoWhatsapp, botaoRegistrar, encerrarAgenda } from '../agenda.js';
+import { telefones, textoQuando, situacao, botaoWhatsapp, botaoRegistrar, encerrarAgenda, dadosDoses } from '../agenda.js';
+import { htmlDoses, ligarDoses, gerarDoses, temLista, proximaPendente, concluidas } from '../doses.js';
 import { imprimirFolha } from '../export.js';
 import { carregarRef } from '../form.js';
 import { botoesHistorico } from './painel-clientes.js';
@@ -72,6 +73,7 @@ export async function paginaDetalhe(main, schema, id) {
   };
 
   if (schema.agenda && d.agendaPendente) await blocoAgenda($('[data-agenda]', pagina), schema, d);
+  if (schema.campos.some((c) => c.tipo === 'doses')) blocoDoses($('.cartao', pagina), schema, d);
   if (schema.id === 'clientes') await historicoCliente($('[data-extra]', pagina), d);
   if (schema.id === 'parceiros') await historicoParceiro($('[data-extra]', pagina), d);
   if (schema.detalheExtra) $('[data-extra]', pagina).insertAdjacentHTML('beforeend', schema.detalheExtra(d));
@@ -100,6 +102,47 @@ async function blocoAgenda(el, schema, d) {
       bloco.remove();
     } catch (e) { toast(mensagemErro(e), 'erro'); }
   };
+}
+
+// Lista das aplicações do tratamento (js/doses.js): marcar como concluída e mudar datas salva na hora.
+// Registros antigos com total de doses e agendamento em aberto ganham a lista montada a partir dos campos.
+function blocoDoses(cartao, schema, d) {
+  let lista = d.doses?.length ? d.doses : (temLista(d) && d.agendaPendente ? gerarDoses(d) : []);
+  if (!lista.length) return;
+  const editavel = podeEditar(schema);
+  const bloco = html(`<section class="cartao doses-detalhe">
+    <div class="cartao-topo"><h2>${icone('list-check')} Aplicações <span class="mudo" data-doses-resumo></span></h2></div>
+    <div data-doses></div></section>`);
+  cartao.before(bloco);
+  const desenhar = () => {
+    $('[data-doses-resumo]', bloco).textContent = `${concluidas(lista)} de ${lista.length} aplicadas`;
+    const el = $('[data-doses]', bloco);
+    el.innerHTML = htmlDoses(lista, { editavel, primeira: lista[0]?.n });
+    if (editavel) ligarDoses(el, () => lista, d, salvar);
+  };
+  const salvar = async (nova) => {
+    const antes = lista;
+    lista = nova;
+    desenhar();
+    try {
+      const mudanca = dadosDoses(nova);
+      await db.atualizar(schema.id, d.id, mudanca);
+      Object.assign(d, mudanca);
+      const sub = $('.pagina-topo .mudo', cartao.closest('.pagina'));
+      if (sub) sub.textContent = schema.sub?.(d) || '';
+      const prox = proximaPendente(nova);
+      toast(prox ? `Salvo. Próxima aplicação: ${fmtData(prox.data)}` : 'Salvo. Todas as aplicações concluídas.', 'ok');
+      // Atualiza o aviso de próxima aplicação no topo
+      const agenda = $('[data-agenda]', cartao.closest('.pagina'));
+      agenda.innerHTML = '';
+      if (d.agendaPendente) await blocoAgenda(agenda, schema, d);
+    } catch (e) {
+      lista = antes;
+      desenhar();
+      toast(mensagemErro(e), 'erro');
+    }
+  };
+  desenhar();
 }
 
 // Trocas feitas com uma farmácia parceira (pendentes primeiro)

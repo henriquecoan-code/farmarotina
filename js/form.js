@@ -6,6 +6,7 @@ import {
   $, $$, esc, html, icone, agoraLocal, fmtData, fmtDataHora, fmtNum, fmtMoeda,
   normalizar, abrirDialogo, toast, mensagemErro,
 } from './util.js';
+import { htmlDoses, ligarDoses, gerarDoses } from './doses.js';
 
 export const nomeRef = (k) => k.replace(/Id$/, 'Nome');
 const vazio = (x) => x === undefined || x === null || x === '' || (Array.isArray(x) && x.length === 0);
@@ -21,6 +22,7 @@ export function fmtValor(campo, d) {
     case 'moeda': return fmtMoeda(v);
     case 'simnao': return v === true ? 'Sim' : v === false ? 'Não' : '';
     case 'multi': return (v || []).join(', ');
+    case 'doses': return ''; // mostrada à parte, como lista (js/doses.js)
     default: return vazio(v) ? '' : String(v);
   }
 }
@@ -171,6 +173,29 @@ function controle(campo, valor, dados, aoEscolher) {
     }
     case 'ref':
       return controleRef(campo, valor, dados[nomeRef(campo.k)], aoEscolher);
+    case 'doses': {
+      // Lista das aplicações (js/doses.js): refeita a cada mudança no formulário (data, intervalo, total de doses)
+      const el = html('<div class="doses-campo"></div>');
+      let lista = Array.isArray(valor) ? valor : [];
+      let base = dados;
+      const desenhar = () => {
+        el.innerHTML = htmlDoses(lista, { primeira: lista[0]?.n });
+        ligarDoses(el, () => lista, base, (nova) => {
+          lista = nova;
+          desenhar();
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      };
+      desenhar();
+      return {
+        el, get: () => (lista.length ? lista : null),
+        atualizar: (v) => {
+          base = v;
+          const nova = gerarDoses(v, lista);
+          if (JSON.stringify(nova) !== JSON.stringify(lista)) { lista = nova; desenhar(); }
+        },
+      };
+    }
     default: {
       const tipo = { tel: 'tel', email: 'email' }[campo.tipo] || 'text';
       const el = html(`<input type="${tipo}" name="${k}">`);
@@ -248,7 +273,12 @@ export function renderForm(schema, dados = {}, { onSalvar, onCancelar, rotuloSal
   }
 
   function atualizar() {
-    const v = ler();
+    let v = ler();
+    // Controles que dependem dos outros campos (ex.: lista de doses) se refazem antes dos cálculos
+    if (controles.some((c) => c.ctl.atualizar)) {
+      for (const { ctl } of controles) ctl.atualizar?.(v);
+      v = ler();
+    }
     if (schema.calcular) {
       for (const [k, val] of Object.entries(schema.calcular(v))) {
         if (manuais.has(k)) continue;
