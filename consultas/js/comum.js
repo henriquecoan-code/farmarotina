@@ -20,6 +20,11 @@ export const CONSULTAS = [
     desc: 'Preço, custo, margem e estoque, produtos com o mesmo DCB e as compras e vendas de cada um.' },
   { id: 'orcamento', modulo: 'orcamento', href: 'orcamento.html', icone: 'file-dollar', nome: 'Orçamento',
     desc: 'Monte um orçamento com os preços do sistema, valores no crediário e à vista, e envie pelo WhatsApp.' },
+  // Pedido e Histórico de vendas: os arquivos .js e o .css continuam em compras/ (os .html antigos de lá redirecionam)
+  { id: 'pedido', modulo: 'pedido', href: 'pedido.html', icone: 'shopping-cart', nome: 'Pedido',
+    desc: 'Pedido de compras com a sugestão pelas vendas do período, pedido curto, por indústria, parados e cobertura.' },
+  { id: 'historico', modulo: 'historico', href: 'historico.html', icone: 'chart-line', nome: 'Histórico de vendas',
+    desc: 'Receita, custo e margem mês a mês, com gráficos e os produtos mais vendidos, importando o relatório do Trier.' },
   { id: 'controlados', modulo: 'controlados', href: 'controlados.html', icone: 'clipboard-check', nome: 'Controlados',
     desc: 'Conferência dos produtos controlados (entradas, vendas com receita, perdas e saldo) e contagem do estoque por lote.' },
   // Só administradores: o módulo 'dre' não existe em js/perm.js, então ninguém mais o recebe

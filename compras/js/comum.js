@@ -1,18 +1,15 @@
 // Parte comum das páginas de compras (Pedido e Histórico de vendas):
 // usa o mesmo login e as mesmas permissões do FarmaRotina.
+// As páginas (consultas/pedido.html e consultas/historico.html) ficam dentro das Consultas Trier,
+// com o mesmo topo e a mesma navegação das outras consultas.
 import { db } from '../../js/db.js';
-import { iniciarSubsite } from '../../js/subsite.js';
+import { iniciar as iniciarConsultas } from '../../consultas/js/comum.js';
 
 export { db };
 
-const PAGINAS = [
-  { id: 'pedido', modulo: 'pedido', href: 'pedido.html', icone: 'shopping-cart', nome: 'Pedido' },
-  { id: 'historico', modulo: 'historico', href: 'historico.html', icone: 'chart-line', nome: 'Histórico de vendas' },
-];
-
 // Confere login e permissão do módulo; se estiver tudo certo, desenha o topo e chama montar(main, perfil).
 export function iniciar({ modulo, titulo, montar }) {
-  iniciarSubsite({ paginas: PAGINAS, atual: modulo, modulos: [modulo], titulo: `o ${titulo}`, montar });
+  iniciarConsultas({ atual: modulo, modulos: [modulo], titulo: `o ${titulo}`, montar });
 }
 
 // ---------- utilidades de planilha ----------

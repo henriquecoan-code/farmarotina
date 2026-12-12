@@ -40,6 +40,7 @@ Tecnologias: HTML, CSS e JavaScript puros (sem build), Firebase Auth + Firestore
   - **Aplicações recorrentes:**
     - **Repetir:** dose única, a cada 2 dias, semanal, quinzenal, mensal ou outro intervalo.
     - **Controle das doses:** "dose nº X de Y", com a próxima data calculada sozinha.
+    - **Lista de aplicações** (`js/doses.js`): ao preencher o **Total de doses**, o formulário mostra as aplicações uma embaixo da outra, em ordem, com a data de cada uma pelo intervalo e uma **bolinha** para marcar como concluída. A concluída fica **riscada**. A data de cada dose pendente pode ser mudada, e as seguintes andam junto. A dose deste registro já nasce concluída. Na página da aplicação, a mesma lista salva na hora ao marcar, desmarcar ou mudar uma data, e o aviso de próxima aplicação e a Agenda seguem a primeira dose não concluída. Nesses registros, o **Registrar** da Agenda marca a próxima dose da lista em vez de criar um registro novo. A lista fica no próprio registro (`doses: [{ n, data, feita, manual }]`).
     - **Seção Agendadas** no topo da lista, da mais próxima para a mais distante, com as mesmas cores da Agenda.
     - **Botão WhatsApp** com a mensagem pronta para avisar o cliente. Muda conforme faltam alguns dias, é o dia ou está atrasado, e não cita o nome do medicamento.
     - **Botão Registrar:** registra a aplicação de hoje direto, sem abrir formulário (só pede confirmação). Copia os dados, avança a dose, agenda a próxima data e dá baixa no agendamento anterior. Também é possível **encerrar o agendamento**, quando o cliente desiste.
@@ -89,11 +90,14 @@ Tecnologias: HTML, CSS e JavaScript puros (sem build), Firebase Auth + Firestore
 - **Offline:** o que for registrado sem internet sincroniza quando a conexão volta.
 - **Tema claro e escuro**, com layout próprio para celular (barra de atalhos embaixo) e para computador (menu lateral).
 
-### Compras (páginas separadas, na pasta `compras/`)
-Usam o mesmo login do FarmaRotina e aparecem no menu lateral para quem tem o módulo liberado.
-- **Pedido de compras** (`compras/pedido.html`), vindo do antigo "Revisão de Pedido" em Python:
+### Compras (dentro das Consultas Trier)
+
+O **Pedido** e o **Histórico de vendas** ficam nas **Consultas Trier**, com os outros cartões e as abas do topo (`consultas/pedido.html` e `consultas/historico.html`). O código continua em `compras/js/` e `compras/compras.css`; os endereços antigos `compras/pedido.html` e `compras/historico.html` só redirecionam. No menu do app, os dois saíram e entram pelo item **Consultas Trier** (os módulos `pedido` e `historico` agora são do grupo *consultas* em `js/perm.js`).
+Usam o mesmo login do FarmaRotina e aparecem para quem tem o módulo liberado.
+- **Pedido de compras** (`consultas/pedido.html`), vindo do antigo "Revisão de Pedido" em Python:
   - lê os produtos direto do Trier pela ponte (rota `/compras/produtos`, ponte 1.6), sem precisar do Excel. Sem ponte, a aba Sugestão ainda aceita o relatório **Sugestão de Compras** (.xls);
   - **abas:**
+    - **Período da Sugestão** (ponte 2.4): "Vendas de" e, embaixo, "até", cada um com a **data e o horário** ao lado (padrão 00:00 e 23:59), contando as vendas pela data e hora de emissão. **Aplicar período** guarda o último período aplicado, que aparece ao lado do botão ("Último aplicado: … até … · em …") e volta preenchido nos dias seguintes, em vez de voltar para hoje.
     - **Sugestão** (o diário): produtos que venderam no período (padrão: só o dia de hoje), quantidade = mínimo − saldo (mínimo = o maior entre o estoque mínimo do Trier e o mínimo da curva A/B/C; encartelado) e as exceções por marca e por produto ("Lembrar");
     - **Pedido curto:** zerados que venderam nos últimos N dias (qualquer número; atalhos 7, 30, 90 e 180), todos com 1;
     - **Indústria:** escolha o laboratório ou o fornecedor e a demanda em dias (30, 45, 60, 90…); quantidade = venda média por dia × dias − saldo. Mostra o total a custo, o desconto e quanto falta para o pedido mínimo (salvos por indústria);
@@ -104,7 +108,7 @@ Usam o mesmo login do FarmaRotina e aparecem no menu lateral para quem tem o mó
   - exporta o `pedido_site.csv` (`EAN;quantidade`), **TXT** (`1 NOME DO PRODUTO` por linha), Excel e impressão;
   - os ajustes da tela (quantidades, marcações) ficam guardados no aparelho até o fim do dia;
   - as regras ficam no Firebase, compartilhadas por toda a equipe. Ficam de fora: pedidos pendentes e entradas não confirmadas.
-- **Histórico de vendas** (`compras/historico.html`):
+- **Histórico de vendas** (`consultas/historico.html`):
   - importa o relatório **Totais por Produto** do Trier (.xlsx, .xls ou .csv), um mês por vez;
   - mostra receita, custo, margem, gráficos por mês, grupo e laboratório, e o top 20 de produtos, com filtros;
   - cada mês fica salvo como um documento no Firebase;

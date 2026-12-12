@@ -58,7 +58,7 @@ function fontes() {
       carregar: () => db.listar('pedido_regras', { ordem: 'ean', desc: false, limite: 2000 }),
       titulo: (d) => d.produto || d.ean,
       texto: (d) => [d.produto, d.ean, d.observacao].join(' '),
-      linha: (d) => linhaSimples('compras/pedido.html', d.produto || d.ean,
+      linha: (d) => linhaSimples('consultas/pedido.html', d.produto || d.ean,
         [d.ean, d.excluir_sempre ? 'sempre excluir' : d.quantidade_fixa != null ? `quantidade fixa ${d.quantidade_fixa}` : 'sempre incluir'].join(' · '),
         d.observacao || ''),
     });
