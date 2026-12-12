@@ -526,6 +526,55 @@ export async function comprasProdutos(pool, { rede, filial }, de, ate, horaDe = 
   };
 }
 
+// ---------- Histórico de vendas (o mesmo que o relatório "Totais por Produto" do Trier, mês a mês) ----------
+// Uma linha por mês e produto: [mes, id, quantidade, custo unitário, valor bruto, valor líquido].
+// Valor líquido do item = vlr_total + rateio de acréscimo - rateio de desconto (a soma bate com o tot_nota das notas).
+// Custo: custo médio do mês no Trier; sem ele, a última compra até o fim do mês; sem ela, o custo atual.
+export async function historicoVendas(pool, { rede, filial }, de, ate) {
+  const p = [rede, filial, `${de}-01`, `${proximoMes(ate)}-01`];
+  const [linhas, labs, grupos] = await Promise.all([
+    pool.query(`
+      WITH v AS (
+        SELECT date_trunc('month', i.dat_emissao)::date AS mes, i.cod_reduzido AS id,
+               sum(i.qtd_produto) AS q, sum(i.vlr_totbruto) AS vb,
+               sum(i.vlr_total + coalesce(i.vlr_ratacrearred, 0) - coalesce(i.vlr_ratdescarred, 0)) AS vl
+          FROM cadivend i
+          JOIN cadcvend c ON c.cod_rede = i.cod_rede AND c.cod_filial = i.cod_filial AND c.num_nota = i.num_nota
+         WHERE i.cod_rede = $1 AND i.cod_filial = $2 AND i.flg_excluido IS NULL AND c.flg_excluido IS NULL AND c.tip_venda = 'V'
+           AND i.dat_emissao >= $3::date AND i.dat_emissao < $4::date
+         GROUP BY 1, 2)
+      SELECT to_char(v.mes, 'YYYY-MM') AS mes, v.id, round(v.q, 3) AS q,
+             round(coalesce(nullif(s.vlr_custo_medio, 0), h.custo, nullif(e.vlr_custoaq, 0), p.vlr_custo, 0), 4) AS cu,
+             round(v.vb, 2) AS vb, round(v.vl, 2) AS vl
+        FROM v
+        LEFT JOIN cadprodu p ON p.cod_rede = $1 AND p.cod_reduzido = v.id
+        LEFT JOIN sumarizacao_mensal_custo_medio s ON s.cod_rede = $1 AND s.cod_filial = $2 AND s.cod_reduzido = v.id
+             AND s.ano = extract(year FROM v.mes) AND s.mes = extract(month FROM v.mes)
+        LEFT JOIN cadestoq e ON e.cod_rede = $1 AND e.cod_filial = $2 AND e.cod_reduzido = v.id
+        LEFT JOIN LATERAL (
+          SELECT ic.vlr_custo / greatest(ic.qtd_fator, 1) AS custo
+            FROM cadicomp ic
+           WHERE ic.cod_rede = $1 AND ic.cod_filial = $2 AND ic.cod_reduzido = v.id
+             AND ic.dat_entrada < v.mes + interval '1 month'
+             AND ic.vlr_custo > 0 AND coalesce(ic.cod_natureza, '') NOT IN ('1949', '2949', '1910', '2910')
+           ORDER BY ic.dat_entrada DESC, ic.num_seqnota DESC LIMIT 1) h ON nullif(s.vlr_custo_medio, 0) IS NULL
+       ORDER BY 1, 2`, p),
+    pool.query('SELECT cod_laborat AS id, nom_laborat AS nome FROM cadlabor WHERE cod_rede = $1', [rede]),
+    pool.query('SELECT cod_grupo AS id, nom_grupo AS nome FROM cadgrpro WHERE cod_rede = $1', [rede]),
+  ]);
+  const ids = [...new Set(linhas.rows.map((l) => l.id))];
+  const { rows: prods } = ids.length ? await pool.query(
+    'SELECT cod_reduzido AS id, trim(nom_produto) AS nome, cod_laborat AS lab, cod_grupo AS grupo FROM cadprodu WHERE cod_rede = $1 AND cod_reduzido = ANY($2::int[])',
+    [rede, ids]) : { rows: [] };
+  const mapa = (r) => Object.fromEntries(r.rows.map((x) => [x.id, String(x.nome || '').trim()]));
+  return {
+    de, ate,
+    produtos: Object.fromEntries(prods.map((x) => [x.id, [x.nome, x.lab, x.grupo]])),
+    laboratorios: mapa(labs), grupos: mapa(grupos),
+    linhas: linhas.rows.map((l) => [l.mes, l.id, Number(l.q), Number(l.cu), Number(l.vb), Number(l.vl)]),
+  };
+}
+
 // ---------- Controlados (conferência de produtos controlados, como o relatório Rel_0187 do Trier) ----------
 // O Trier grava cada movimento de estoque em operacao_saida / operacao_entrada (um "livro" por produto e lote) com
 // qtd_estoque_efetivado = estoque do produto logo depois do movimento. Daí saem o saldo anterior, o saldo final e a

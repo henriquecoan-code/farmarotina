@@ -128,3 +128,6 @@
 .periodo-pedido input[type="time"] { width: 104px; }
 .periodo-aplicar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .parametros .periodo-pedido + .periodo-aplicar { flex-basis: auto; }
+.periodo-historico { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.periodo-historico label { display: flex; align-items: center; gap: 6px; }
+.periodo-historico input[type="month"] { width: auto; }
