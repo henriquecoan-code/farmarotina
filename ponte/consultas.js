@@ -462,13 +462,17 @@ export async function dre(pool, { rede, filial }, de, ate) {
 // abas do pedido precisam: saldo, mínimo e demanda do Trier, curva, vendas em 7/30/90/180 dias e no período,
 // custo e o fator (Fat) da última compra de cada fornecedor. As contas (sugestão, cobertura…) são feitas no navegador.
 // Vendas = só notas de venda (tip_venda 'V'), como a "Seleção III: Vendas" do relatório Sugestão de Compras.
-export async function comprasProdutos(pool, { rede, filial }, de, ate) {
-  const p = [rede, filial, de, ate];
+// horaDe/horaAte (HH:MM): o período começa em de+horaDe e vai até ate+horaAte (o minuto inteiro).
+// Sem horário: o dia todo (00:00 a 23:59), como antes.
+export async function comprasProdutos(pool, { rede, filial }, de, ate, horaDe = '00:00', horaAte = '23:59') {
+  const p = [rede, filial, de, ate, horaDe, horaAte];
   const [produtos, labs, grupos, deptos, categs, fornecs] = await Promise.all([
     pool.query(`
       WITH v AS (
         SELECT i.cod_reduzido,
-               sum(i.qtd_produto) FILTER (WHERE i.dat_emissao >= $3::date AND i.dat_emissao < $4::date + 1) AS periodo,
+               sum(i.qtd_produto) FILTER (WHERE i.dat_emissao >= $3::date AND i.dat_emissao < $4::date + 1
+                 AND i.dat_emissao + coalesce(i.hor_emissao, '00:00'::time) >= $3::date + $5::time
+                 AND i.dat_emissao + coalesce(i.hor_emissao, '00:00'::time) < $4::date + $6::time + interval '1 minute') AS periodo,
                sum(i.qtd_produto) FILTER (WHERE i.dat_emissao >= current_date - 6) AS v7,
                sum(i.qtd_produto) FILTER (WHERE i.dat_emissao >= current_date - 29) AS v30,
                sum(i.qtd_produto) FILTER (WHERE i.dat_emissao >= current_date - 89) AS v90,

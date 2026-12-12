@@ -42,6 +42,8 @@ let main = null;
 const estado = {
   aba: 'sugestao',
   de: hoje(), ate: hoje(), // Sugestão: vendas do próprio dia (pode mudar na tela)
+  horaDe: '00:00', horaAte: '23:59',
+  aplicado: null, // último período aplicado: { de, horaDe, ate, horaAte, quando } (fica guardado de um dia para o outro)
   f: { busca: '', lab: '', forn: '', grupo: '', depto: '', cat: '', curva: '' },
   sugMinimo: false, curtoDias: 30, indDias: 30, indBase: 90, indTodos: false, paradosDias: 90, cobBase: 90, cobFaixa: '',
   ajustes: {}, // { aba: { chave: { qtd, incluir, obs } } }
@@ -56,8 +58,11 @@ function recuperar() {
     const g = JSON.parse(localStorage.getItem(GUARDADO) || 'null');
     if (g) {
       Object.assign(estado, g, { f: { ...estado.f, ...g.f } });
-      // Período da sugestão e ajustes valem para o dia; no dia seguinte começa do zero
-      if (g.dia !== hoje()) Object.assign(estado, { de: hoje(), ate: hoje(), ajustes: {} });
+      // Os ajustes valem para o dia; no dia seguinte começam do zero. O período fica o último aplicado.
+      if (g.dia !== hoje()) Object.assign(estado, { ajustes: {} });
+      if (estado.aplicado) Object.assign(estado, {
+        de: estado.aplicado.de, ate: estado.aplicado.ate, horaDe: estado.aplicado.horaDe, horaAte: estado.aplicado.horaAte,
+      });
     }
   } catch { /* ignora */ }
   try {
@@ -81,7 +86,7 @@ async function carregarRegras() {
 }
 
 async function carregarBase() {
-  carregando = api(`/compras/produtos?de=${estado.de}&ate=${estado.ate}`, 'pedido');
+  carregando = api(`/compras/produtos?de=${estado.de}&ate=${estado.ate}&horaDe=${estado.horaDe || '00:00'}&horaAte=${estado.horaAte || '23:59'}`, 'pedido');
   try {
     base = await carregando;
     base.carregadoEm = agoraLocal();
@@ -375,8 +380,14 @@ function painelParametros() {
       if (excel) return `<div class="parametros cartao"><span>${icone('file-spreadsheet')} Usando o Excel <b>${esc(excel.arquivoNome)}</b> (${fmtDataHora(excel.quando)}).</span>
         <button type="button" class="btn" data-usar-banco ${base ? '' : 'disabled'}>${icone('database')} Usar os dados do sistema</button></div>`;
       return `<div class="parametros cartao">
-        <span class="mudo">Vendas de</span><input type="date" data-p="de" value="${e.de}" max="${hoje()}"><span class="mudo">até</span><input type="date" data-p="ate" value="${e.ate}" max="${hoje()}">
-        <button type="button" class="btn" data-ler-periodo>${icone('refresh')} Aplicar período</button>
+        <div class="periodo-pedido">
+          <span class="mudo">Vendas de</span><input type="date" data-p="de" value="${e.de}" max="${hoje()}"><input type="time" data-p="horaDe" value="${e.horaDe || '00:00'}" aria-label="Hora inicial">
+          <span class="mudo">até</span><input type="date" data-p="ate" value="${e.ate}" max="${hoje()}"><input type="time" data-p="horaAte" value="${e.horaAte || '23:59'}" aria-label="Hora final">
+        </div>
+        <div class="periodo-aplicar">
+          <button type="button" class="btn" data-ler-periodo>${icone('refresh')} Aplicar período</button>
+          ${e.aplicado ? `<span class="mudo pequeno" title="Aplicado em ${esc(fmtDataHora(e.aplicado.quando))}">Último aplicado: <b>${fmtData(e.aplicado.de)} ${esc(e.aplicado.horaDe)}</b> até <b>${fmtData(e.aplicado.ate)} ${esc(e.aplicado.horaAte)}</b> · em ${esc(fmtDataHora(e.aplicado.quando))}</span>` : ''}
+        </div>
         <label class="check pequeno"><input type="checkbox" data-p="sugMinimo" ${e.sugMinimo ? 'checked' : ''}><span>Incluir também os abaixo do estoque mínimo que não venderam no período</span></label>
         <span class="mudo pequeno">Entram os produtos que venderam no período. Quantidade = mínimo − saldo (mínimo = o maior entre o estoque mínimo do Trier e o da curva; Fat maior que 1 pede 1).</span>
         ${blocoExcel(false)}</div>`;
@@ -444,7 +455,7 @@ function ligarParametros(raiz) {
   $$('[data-p]', raiz).forEach((el) => {
     el.addEventListener('change', () => {
       const k = el.dataset.p;
-      if (k === 'de' || k === 'ate') { estado[k] = el.value; return; } // aplica no botão
+      if (['de', 'ate', 'horaDe', 'horaAte'].includes(k)) { estado[k] = el.value; return; } // aplica no botão
       estado[k] = el.type === 'checkbox' ? el.checked : (el.tagName === 'SELECT' || el.type === 'number' ? Number(el.value) : el.value);
       guardar();
       if (k === 'indDias' || k === 'curtoDias') {
@@ -466,7 +477,10 @@ function ligarParametros(raiz) {
   });
   const lerPeriodo = $('[data-ler-periodo]', raiz);
   if (lerPeriodo) lerPeriodo.onclick = async () => {
-    if (!estado.de || !estado.ate || estado.ate < estado.de) { toast('Confira as datas do período', 'erro'); return; }
+    estado.horaDe ||= '00:00';
+    estado.horaAte ||= '23:59';
+    if (!estado.de || !estado.ate || `${estado.ate}T${estado.horaAte}` < `${estado.de}T${estado.horaDe}`) { toast('Confira as datas e horários do período', 'erro'); return; }
+    estado.aplicado = { de: estado.de, horaDe: estado.horaDe, ate: estado.ate, horaAte: estado.horaAte, quando: agoraLocal() };
     guardar();
     await recarregar();
   };
