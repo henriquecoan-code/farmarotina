@@ -188,7 +188,7 @@ Ficam em `usuarios/{uid}.preferencias` e acompanham a pessoa em qualquer aparelh
 - **Crediário:** busca de cliente (com total + juros), detalhe com parcelas marcáveis, saldos devedores, últimos pagamentos e cobrança por WhatsApp; recebimentos por caixa; clientes em atraso com total com juros.
 - **Produtos:** preço, desconto, custo de aquisição, margem, estoque; tabela "Mesmo DCB"; compras e vendas do período.
 - **Orçamento:** crediário = preço com o desconto padrão do Trier; à vista = desconto extra por item ou geral; aviso de desconto máximo; WhatsApp, impressão, duplicar, atualizar preços.
-- **DRE:** resultado por competência + fluxo de caixa; classificação das despesas por fornecedor/descrição (`dre_regras`); lançamentos manuais (`dre_ajustes`, só no resultado); painel com gráficos (Chart.js) e visão anual.
+- **DRE:** resultado com receita recebida (à vista + crediário recebido, padrão) ou vendida + fluxo de caixa + quadro do crediário (a vencer e em atraso, ponte 2.6); classificação das despesas por fornecedor/descrição (`dre_regras`); lançamentos manuais (`dre_ajustes`, só no resultado); painel com gráficos (Chart.js) e visão anual.
 
 ### Compras ([compras/](../compras/))
 

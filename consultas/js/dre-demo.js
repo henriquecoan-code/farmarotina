@@ -28,7 +28,10 @@ export function demoDre(caminho) {
   if (url.pathname !== '/dre') throw new Error('Endereço não encontrado.');
   const de = url.searchParams.get('de');
   const ate = url.searchParams.get('ate') || de;
-  const r = { de, ate, vendas: [], cmv: [], despesas: [], entradas: [], fornecedores: [] };
+  const r = { de, ate, vendas: [], cmv: [], despesas: [], entradas: [], fornecedores: [],
+    crediario: { meses: [], atraso: { clientes: 84, valor: 61200, comJuros: 78450.3 }, faixas: [
+      { faixa: 'aVencer', parcelas: 620, valor: 96500 }, { faixa: 'ate30', parcelas: 140, valor: 18200 }, { faixa: 'ate90', parcelas: 95, valor: 12400 },
+      { faixa: 'ate365', parcelas: 130, valor: 14100 }, { faixa: 'mais365', parcelas: 210, valor: 16500 }] } };
   const hoje = new Date().toISOString().slice(0, 10);
   for (let m = de; m <= ate; m = proximo(m)) {
     const f = fator(m);
@@ -42,8 +45,9 @@ export function demoDre(caminho) {
       r.despesas.push({ id: `${fornecedorId}-${i}-${vencimento}`, tipo, tipoNome, fornecedorId, fornecedor, obs: `${obs} ${m.slice(5)}/${m.slice(0, 4)}`,
         documento: String(1000 + i), valor: v, pago: pago ? v : 0, vencimento, pagamento: pago ? vencimento : null });
     });
-    r.entradas.push({ mes: m, id: 61, nome: 'Recebimento venda à vista', valor: r2(liquido * 0.46) });
-    r.entradas.push({ mes: m, id: 66, nome: 'Recebimento crediário', valor: r2(liquido * 0.47) });
+    r.entradas.push({ mes: m, id: 61, nome: 'Recebimento venda à vista', operacional: true, valor: r2(liquido * 0.46) });
+    r.entradas.push({ mes: m, id: 66, nome: 'Recebimento crediário', operacional: true, valor: r2(liquido * 0.47) });
+    r.crediario.meses.push({ mes: m, vendido: r2(liquido * 0.53) });
     r.fornecedores.push({ mes: m, valor: r2(liquido * 0.55), titulos: 310 });
   }
   return r;
