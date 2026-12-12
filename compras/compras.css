@@ -131,3 +131,11 @@
 .periodo-historico { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .periodo-historico label { display: flex; align-items: center; gap: 6px; }
 .periodo-historico input[type="month"] { width: auto; }
+
+/* Histórico: busca e ordenação da tabela de produtos */
+.top-busca { margin: 0 0 10px; max-width: 420px; }
+.tabela-top th button.ordenar { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font: inherit; color: inherit; }
+.tabela-top th button.ordenar:focus-visible { outline: 2px solid var(--pri); outline-offset: 2px; border-radius: 4px; }
+.tabela-top th [data-seta] .ti { color: var(--texto-3, #8a958f); font-size: 14px; }
+.tabela-top th.ativa { color: var(--pri); }
+.tabela-top th.ativa [data-seta] .ti { color: var(--pri); }
