@@ -391,14 +391,17 @@ export async function buscarProdutosOrcamento(pool, opcoes, busca) {
 //    O custo das devoluções volta para o estoque (sai do CMV).
 //  - Despesas: cadconpg flg_tipo 'D' (tipo em cadtdesp); flg_tipo 'F' = fornecedores de mercadoria (só no caixa).
 //  - Entradas de caixa: financeiro_movimentacao baixada (status 1) em categorias de receita (tipo_categoria 0),
-//    sem transferências e ajustes de saldo (tipo_operacional 2).
+//    sem transferências e ajustes de saldo (tipo_operacional 2). A categoria 61 (à vista) bate no centavo com as vendas
+//    pagas na hora menos as devoluções em dinheiro; a 66 é o crediário recebido (com juros).
+//  - Crediário: vendido no mês = forma de pagamento 4 (cadvlrfp) menos as devoluções; a posição (a vencer e em atraso)
+//    é a de HOJE, com as mesmas parcelas e saldos da aba Em atraso.
 const custoItemSql = 'coalesce(nullif(s.vlr_custo_medio, 0), h.custo, nullif(e.vlr_custoaq, 0), 0)';
 const proximoMes = (m) => { const [a, b] = m.split('-').map(Number); return b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, '0')}`; };
 
-export async function dre(pool, { rede, filial }, de, ate) {
+export async function dre(pool, { rede, filial, carencia = 10 }, de, ate) {
   const p = [rede, filial, `${de}-01`, `${proximoMes(ate)}-01`];
   const mesSql = (col) => `to_char(${col}, 'YYYY-MM')`;
-  const [vendas, cmv, despesas, entradas, fornecedores] = await Promise.all([
+  const [vendas, cmv, despesas, entradas, fornecedores, vendidoCrediario, faixas, atraso] = await Promise.all([
     pool.query(`
       SELECT ${mesSql('dat_emissao')} AS mes, count(*) FILTER (WHERE tip_venda = 'V') AS notas,
              coalesce(sum(tot_bruto) FILTER (WHERE tip_venda = 'V'), 0) AS bruto,
@@ -442,19 +445,37 @@ export async function dre(pool, { rede, filial }, de, ate) {
          AND ((d.dat_vencto >= $3 AND d.dat_vencto < $4) OR (d.dat_pagto >= $3 AND d.dat_pagto < $4))
        ORDER BY d.dat_vencto, f.nom_fornec`, p),
     pool.query(`
-      SELECT ${mesSql('m.data_movimento')} AS mes, c.id, c.descricao AS nome, round(sum(m.valor_lancamento), 2) AS valor
+      SELECT ${mesSql('m.data_movimento')} AS mes, c.id, c.descricao AS nome, c.tipo_operacional = 0 AS operacional, round(sum(m.valor_lancamento), 2) AS valor
         FROM financeiro_movimentacao m
         JOIN financeiro_categoria c ON c.id = m.financeiro_categoria_id
        WHERE m.cod_rede = $1 AND m.cod_filial = $2 AND m.data_movimento >= $3 AND m.data_movimento < $4
          AND m.situacao = 0 AND m.status = 1 AND c.tipo_categoria = 0 AND c.tipo_operacional <> 2
-       GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC`, p),
+       GROUP BY 1, 2, 3, 4 ORDER BY 1, 5 DESC`, p),
     pool.query(`
       SELECT ${mesSql('dat_pagto')} AS mes, coalesce(sum(vlr_pago), 0) AS valor, count(*) AS titulos
         FROM cadconpg
        WHERE cod_rede = $1 AND cod_filial = $2 AND flg_tipo = 'F' AND dat_pagto >= $3 AND dat_pagto < $4
        GROUP BY 1 ORDER BY 1`, p),
+    pool.query(`
+      SELECT ${mesSql('v.dat_emissao')} AS mes, sum(CASE WHEN v.tip_venda = 'D' THEN -1 ELSE 1 END * f.vlr_formapag) AS vendido
+        FROM cadcvend v
+        JOIN cadvlrfp f ON f.cod_rede = v.cod_rede AND f.cod_filial = v.cod_filial AND f.num_nota = v.num_nota
+       WHERE v.cod_rede = $1 AND v.cod_filial = $2 AND v.dat_emissao >= $3 AND v.dat_emissao < $4
+         AND v.flg_excluido IS NULL AND v.tip_venda IN ('V', 'D') AND f.cod_formapag = 4
+       GROUP BY 1 ORDER BY 1`, p),
+    pool.query(`
+      SELECT CASE WHEN a.vencimento >= current_date THEN 'aVencer' WHEN current_date - a.vencimento <= 30 THEN 'ate30'
+                  WHEN current_date - a.vencimento <= 90 THEN 'ate90' WHEN current_date - a.vencimento <= 365 THEN 'ate365'
+                  ELSE 'mais365' END AS faixa, count(*) AS parcelas, sum(a.valor) AS valor
+        FROM ${ABERTOS} a WHERE a.cod_rede = $1 AND a.cod_filial = $2 GROUP BY 1`, [rede, filial]),
+    pool.query(`
+      SELECT count(DISTINCT a.cod_cliente) AS clientes, coalesce(sum(a.valor), 0) AS valor, coalesce(sum(${comJurosSql('$3')}), 0) AS "comJuros"
+        FROM ${ABERTOS} a
+        LEFT JOIN cadclien cl ON cl.cod_rede = a.cod_rede AND cl.cod_cliente = a.cod_cliente
+       WHERE a.cod_rede = $1 AND a.cod_filial = $2 AND a.vencimento < current_date`, [rede, filial, carencia]),
   ]);
-  return { de, ate, vendas: vendas.rows, cmv: cmv.rows, despesas: despesas.rows, entradas: entradas.rows, fornecedores: fornecedores.rows };
+  return { de, ate, vendas: vendas.rows, cmv: cmv.rows, despesas: despesas.rows, entradas: entradas.rows, fornecedores: fornecedores.rows,
+    crediario: { meses: vendidoCrediario.rows, faixas: faixas.rows, atraso: atraso.rows[0] } };
 }
 
 // ---------- Pedido de compras (compras/pedido.html) ----------

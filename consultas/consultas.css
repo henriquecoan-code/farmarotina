@@ -242,6 +242,10 @@ button.voltar { background: none; border: 0; padding: 0; cursor: pointer; font: 
 .dre-navmes .btn.icone[disabled] { opacity: .4; cursor: default; }
 .dre-ano span { padding: 0 12px; white-space: nowrap; }
 .dre-titulo-mes { margin: 0; }
+.dre-modo { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.dre-modo .seg span { min-height: 34px; padding: 0 14px; }
+.dre-coluna { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.dre-tabela tr.dre-faixa td:first-child { padding-left: 22px; }
 .dre-grade { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .dre-cartao h2, .dre-ajustes h2 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 6px; }
 .dre-cartao { display: flex; flex-direction: column; gap: 6px; }
@@ -269,7 +273,7 @@ small.dre-classificada { color: var(--ok); font-weight: 600; }
 .dre-nota .ti { vertical-align: -2px; }
 @media (max-width: 860px) { .dre-grade { grid-template-columns: 1fr; } }
 @media print {
-  .dre-abas, .dre-botoes, .dre-ajustes button, .dre-tabela button, .dre .alerta .btn { display: none !important; }
+  .dre-abas, .dre-botoes, .dre-modo, .dre-ajustes button, .dre-tabela button, .dre .alerta .btn { display: none !important; }
   .dre-tabela tr.dre-itens { display: none; }
   .dre-grade { grid-template-columns: 1fr 1fr; }
   .dre-anual { min-width: 0; font-size: 9px; }
