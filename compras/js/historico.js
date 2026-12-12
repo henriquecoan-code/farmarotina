@@ -12,6 +12,13 @@ const nomeGrupo = (g) => GRUPOS[g] || gruposTrier[g] || 'Outros';
 const SEM_GRUPO = 'sem';
 const MAX_MESES = 24;
 const CHAVE_PERIODO = 'farmarotina-historico-periodo';
+// Colunas que dá para ordenar na tabela de produtos
+const COLUNAS = [
+  { id: 'q', nome: 'Qtd' }, { id: 'vl', nome: 'Receita líquida' }, { id: 'r', nome: 'Rentabilidade' }, { id: 'm', nome: '%' },
+];
+let produtosTop = [];
+let ordem = { col: null, dir: 'desc' };   // col null = neutro (maior receita líquida primeiro)
+
 
 let meses = [];   // [{ id: 'AAAA-MM', itens: [{ c, d, l, g, q, cu, vb, vd, vl }] }]
 let graficos = {};
@@ -103,9 +110,10 @@ iniciar({
             <section class="cartao"><h2>Receita por grupo</h2><div class="grafico"><canvas data-g-grupo></canvas></div></section>
             <section class="cartao"><h2>Top 10 laboratórios</h2><div class="grafico"><canvas data-g-lab></canvas></div></section>
           </div>
-          <section class="cartao"><h2>Top 20 produtos <span class="mudo pequeno">por receita líquida, no período e filtros</span></h2>
-            <div class="tabela-rolagem"><table class="tabela-simples"><thead><tr><th>Código</th><th>Produto</th><th>Laboratório</th><th>Grupo</th>
-              <th class="num">Qtd</th><th class="num">Receita líquida</th><th class="num">Rentabilidade</th><th class="num">%</th></tr></thead>
+          <section class="cartao"><h2>Top 20 produtos <span class="mudo pequeno" data-top-sub></span></h2>
+            <div class="busca top-busca">${icone('search')}<input type="search" placeholder="Buscar produto pelo nome ou código" data-busca-prod></div>
+            <div class="tabela-rolagem"><table class="tabela-simples tabela-top"><thead><tr><th>Código</th><th>Produto</th><th>Laboratório</th><th>Grupo</th>
+              ${COLUNAS.map((c) => `<th class="num" data-col="${c.id}"><button type="button" class="ordenar" data-ordenar="${c.id}">${c.nome} <span data-seta></span></button></th>`).join('')}</tr></thead>
               <tbody data-top></tbody></table></div>
           </section>
         </div>
@@ -113,6 +121,17 @@ iniciar({
     </div>`));
 
     $('[data-periodo]', main).onsubmit = (e) => { e.preventDefault(); carregar(main); };
+    $('[data-busca-prod]', main).addEventListener('input', () => desenharTop(main));
+    $('.tabela-top thead', main).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ordenar]');
+      if (!b) return;
+      // Cada clique: do maior para o menor → do menor para o maior → neutro (por receita líquida)
+      const col = b.dataset.ordenar;
+      if (ordem.col !== col) ordem = { col, dir: 'desc' };
+      else if (ordem.dir === 'desc') ordem.dir = 'asc';
+      else ordem = { col: null, dir: 'desc' };
+      desenharTop(main);
+    });
     // "Tentar de novo" da tela de erro da ponte
     window.addEventListener('hashchange', () => carregar(main));
     await carregar(main);
@@ -217,14 +236,37 @@ function atualizar(main) {
   desenharGraficos(main, porMes, porGrupo, porLab);
 
   // Top 20 produtos
-  const top = somar(lista, (i) => `${i.c}|${i.d}|${i.l}|${i.g}`).sort((a, b) => b.vl - a.vl).slice(0, 20);
-  $('[data-top]', main).innerHTML = top.map((p) => {
+  produtosTop = somar(lista, (i) => `${i.c}|${i.d}|${i.l}|${i.g}`).map((p) => {
     const r = p.vl - p.custo;
-    const cls = r < 0 ? 'negativo' : 'positivo';
+    return { ...p, r, m: p.vl ? (r / p.vl) * 100 : 0, nome: normalizar(`${p.amostra.d} ${p.amostra.c}`) };
+  });
+  desenharTop(main);
+}
+
+function desenharTop(main) {
+  const termos = normalizar($('[data-busca-prod]', main).value).split(/\s+/).filter(Boolean);
+  const col = ordem.col || 'vl';
+  const sinal = ordem.col && ordem.dir === 'asc' ? 1 : -1;
+  const lista = produtosTop.filter((p) => termos.every((t) => p.nome.includes(t)))
+    .sort((a, b) => sinal * (a[col] - b[col]) || b.vl - a.vl);
+  const top = lista.slice(0, 20);
+
+  const nomeCol = COLUNAS.find((c) => c.id === col).nome.toLowerCase().replace('%', 'margem (%)');
+  $('[data-top-sub]', main).textContent = `${ordem.col ? `por ${nomeCol}, ${ordem.dir === 'desc' ? 'do maior para o menor' : 'do menor para o maior'}` : 'por receita líquida'}`
+    + `, no período e filtros${termos.length ? ` · ${lista.length} produto(s) com a busca` : ''}`;
+  for (const th of $$('[data-col]', main)) {
+    const ativo = th.dataset.col === ordem.col;
+    th.setAttribute('aria-sort', ativo ? (ordem.dir === 'desc' ? 'descending' : 'ascending') : 'none');
+    th.classList.toggle('ativa', ativo);
+    $('[data-seta]', th).innerHTML = icone(ativo ? (ordem.dir === 'desc' ? 'arrow-down' : 'arrow-up') : 'arrows-sort');
+  }
+
+  $('[data-top]', main).innerHTML = top.map((p) => {
+    const cls = p.r < 0 ? 'negativo' : 'positivo';
     return `<tr><td>${esc(p.amostra.c)}</td><td>${esc(p.amostra.d)}</td><td>${esc(p.amostra.l)}</td><td>${esc(p.amostra.g ? nomeGrupo(p.amostra.g) : '')}</td>
       <td class="num">${Math.round(p.q).toLocaleString('pt-BR')}</td><td class="num">${fmtMoeda(p.vl)}</td>
-      <td class="num ${cls}">${fmtMoeda(r)}</td><td class="num ${cls}">${pct(p.vl ? (r / p.vl) * 100 : 0)}</td></tr>`;
-  }).join('') || '<tr><td colspan="8" class="vazio">Nenhum dado para os filtros selecionados.</td></tr>';
+      <td class="num ${cls}">${fmtMoeda(p.r)}</td><td class="num ${cls}">${pct(p.m)}</td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="vazio">${termos.length ? 'Nenhum produto encontrado com essa busca.' : 'Nenhum dado para os filtros selecionados.'}</td></tr>`;
 }
 
 function cores() {

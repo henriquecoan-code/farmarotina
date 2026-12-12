@@ -111,7 +111,7 @@ Usam o mesmo login do FarmaRotina e aparecem para quem tem o módulo liberado.
 - **Histórico de vendas** (`consultas/historico.html`):
   - lê as vendas por produto **direto do Trier pela ponte** (rota `/vendas/mensal`, ponte 2.5), como o relatório **Totais por Produto**, sem importar planilha. Escolha o período (**De** e **até**, no máximo 24 meses; padrão os últimos 12, contando o mês atual até hoje) e clique em **Buscar**; o período fica guardado no aparelho;
   - valor líquido de cada item = valor do item + rateio de acréscimo − rateio de desconto (a soma bate com o total das notas). Custo: custo médio do mês no Trier; sem ele, a última compra até o fim do mês; sem ela, o custo atual;
-  - mostra receita, custo, margem, gráficos por mês, grupo e laboratório, e o top 20 de produtos, com filtros;
+  - mostra receita, custo, margem, gráficos por mês, grupo e laboratório, e o top 20 de produtos, com filtros. Na tabela de produtos há uma **busca pelo nome ou código** e as colunas Qtd, Receita líquida, Rentabilidade e % ordenam com um clique na setinha: do maior para o menor, do menor para o maior e neutro (por receita líquida);
   - nada fica salvo na nuvem. Os meses importados antes (coleção `vendas_mensais` no Firebase) continuam lá, mas a tela não usa mais.
 
 ### Consultas Trier (página separada, na pasta `consultas/`)
