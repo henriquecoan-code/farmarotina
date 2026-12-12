@@ -1,5 +1,6 @@
 import { esc, fmtData, fmtDataHora, fmtNum } from '../util.js';
 import { NOME_FARMACIA } from '../config.js';
+import { repete, temLista, gerarDoses, proximaPendente, somarIntervalo, concluidas } from '../doses.js';
 
 // Valores de referência gerais para triagem em farmácia.
 // Ajuste conforme os POPs e a orientação do farmacêutico responsável.
@@ -118,22 +119,13 @@ const comReceita = (v) => v.receita === true;
 
 // ---------- aplicações recorrentes ----------
 export const INTERVALOS = ['Dose única', 'A cada 2 dias', 'Semanal', 'Quinzenal', 'Mensal', 'Outro'];
-const DIAS_INTERVALO = { 'A cada 2 dias': 2, 'Semanal': 7, 'Quinzenal': 15 };
-const repete = (v) => !!v.intervalo && v.intervalo !== 'Dose única';
-const pad = (n) => String(n).padStart(2, '0');
-
 // Data da próxima aplicação a partir da data desta aplicação e do intervalo (null se não houver próxima).
+// Com o total de doses há a lista de aplicações (js/doses.js): a próxima é a primeira não concluída.
 export function calcularProxima(v) {
   if (!v.dataHora || !repete(v)) return null;
+  if (temLista(v)) return proximaPendente(gerarDoses(v, v.doses))?.data || null;
   if (v.totalDoses && v.dose && v.dose >= v.totalDoses) return null;
-  const d = new Date(`${v.dataHora.slice(0, 10)}T12:00`);
-  if (v.intervalo === 'Mensal') d.setMonth(d.getMonth() + 1);
-  else {
-    const dias = DIAS_INTERVALO[v.intervalo] ?? (v.intervalo === 'Outro' ? v.intervaloDias : null);
-    if (!(dias > 0)) return null;
-    d.setDate(d.getDate() + dias);
-  }
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return somarIntervalo(v.dataHora, v);
 }
 
 const RECOMENDADO = 'Recomendado (RDC 44/2009)';
@@ -157,13 +149,16 @@ export const injetaveis = {
     { k: 'intervaloDias', rot: 'A cada', tipo: 'num', unidade: 'dias', lg: 'm', se: (v) => v.intervalo === 'Outro' },
     { k: 'dose', rot: 'Esta é a dose nº', tipo: 'num', lg: 't', se: repete },
     { k: 'totalDoses', rot: 'Total de doses', tipo: 'num', lg: 't', ajuda: 'Se souber', se: repete },
-    { k: 'proxima', rot: 'Próxima aplicação', tipo: 'data', lg: 't', se: repete, ajuda: 'Calculada; pode ajustar' },
+    // Com o total de doses: as aplicações uma embaixo da outra, para marcar como concluída e ajustar as datas
+    { k: 'doses', rot: 'Aplicações', tipo: 'doses', se: temLista, ajuda: 'Marque cada uma quando for aplicada; dá para mudar as datas' },
+    { k: 'proxima', rot: 'Próxima aplicação', tipo: 'data', lg: 't', se: (v) => repete(v) && !temLista(v), ajuda: 'Calculada; pode ajustar' },
     { k: 'obs', rot: 'Observações', tipo: 'textarea' },
   ],
   // Campos preenchidos automaticamente enquanto o usuário não os altera à mão
   calcular: (v) => ({ proxima: calcularProxima(v) }),
   titulo: (d) => d.clienteNome || 'Sem cliente',
-  sub: (d) => [d.medicamento, fmtDataHora(d.dataHora), d.totalDoses && d.dose ? `dose ${d.dose} de ${d.totalDoses}` : '']
+  sub: (d) => [d.medicamento, fmtDataHora(d.dataHora),
+    d.doses?.length ? `${concluidas(d.doses)} de ${d.doses.length} aplicadas` : d.totalDoses && d.dose ? `dose ${d.dose} de ${d.totalDoses}` : '']
     .filter(Boolean).join(' · '),
   valor: (d) => d.via || '',
   alerta: (v) => (v.validade && v.dataHora && v.validade < v.dataHora.slice(0, 10)
