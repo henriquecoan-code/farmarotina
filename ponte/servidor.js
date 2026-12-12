@@ -7,7 +7,7 @@ import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
 import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '2.4';
+const VERSAO = '2.5';
 const cfg = lerConfig();
 // PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
 const TESTE = process.env.PONTE_TESTE === '1';
@@ -93,8 +93,8 @@ async function responder(url, req) {
     return { ok: true, versao: VERSAO, filial: opcoes.filial, banco };
   }
   // Permissão exigida por cada rota (módulo do FarmaRotina)
-  const ROTAS = { clientes: 'crediario', recebimentos: 'crediario', atrasados: 'crediario', produtos: 'produtos', orcamento: 'orcamento', dre: 'dre', compras: 'pedido', controlados: 'controlados' };
-  const NOMES = { crediario: 'o Crediário', produtos: 'a consulta de Produtos', orcamento: 'o Orçamento', dre: 'o DRE', pedido: 'o Pedido de compras', controlados: 'os Controlados' };
+  const ROTAS = { clientes: 'crediario', recebimentos: 'crediario', atrasados: 'crediario', produtos: 'produtos', orcamento: 'orcamento', dre: 'dre', compras: 'pedido', vendas: 'historico', controlados: 'controlados' };
+  const NOMES = { crediario: 'o Crediário', produtos: 'a consulta de Produtos', orcamento: 'o Orçamento', dre: 'o DRE', pedido: 'o Pedido de compras', historico: 'o Histórico de vendas', controlados: 'os Controlados' };
   // O módulo 'dre' não existe em js/perm.js (ninguém o recebe): na prática só o administrador passa
   const modulo = ROTAS[partes[0]];
   if (!modulo) throw new ErroHttp(404, 'Endereço não encontrado.');
@@ -175,6 +175,15 @@ async function responder(url, req) {
     if (!HORA.test(horaDe) || !HORA.test(horaAte)) throw new ErroHttp(400, 'Horário inválido.');
     if (`${de}T${horaDe}` > `${ate}T${horaAte}`) throw new ErroHttp(400, 'O início do período está depois do fim.');
     return consultas.comprasProdutos(pool, opcoes, de, ate, horaDe, horaAte);
+  }
+  if (partes[0] === 'vendas' && partes[1] === 'mensal') {
+    // Histórico de vendas por produto, mês a mês (ponte 2.5). No máximo 24 meses por vez.
+    const de = url.searchParams.get('de') || '';
+    const ate = url.searchParams.get('ate') || de;
+    if (!MES.test(de) || !MES.test(ate) || ate < de) throw new ErroHttp(400, 'Meses inválidos.');
+    const meses = (Number(ate.slice(0, 4)) - Number(de.slice(0, 4))) * 12 + Number(ate.slice(5)) - Number(de.slice(5)) + 1;
+    if (meses > 24) throw new ErroHttp(400, 'Escolha no máximo 24 meses.');
+    return consultas.historicoVendas(pool, opcoes, de, ate);
   }
   if (partes[0] === 'atrasados') {
     const dias = Math.max(1, Math.min(3650, Number(url.searchParams.get('dias')) || 1));

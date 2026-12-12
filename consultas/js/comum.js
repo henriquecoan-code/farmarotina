@@ -10,6 +10,7 @@ import { demoOrcamento } from './orcamento-demo.js';
 import { demoDre } from './dre-demo.js';
 import { demoControlados } from './controlados-demo.js';
 import { demoPedido } from '../../compras/js/pedido-demo.js';
+import { demoHistorico } from '../../compras/js/historico-demo.js';
 
 // Módulos de consulta. Para criar um novo: página .html + js nesta pasta, rota na ponte e um item aqui
 // (e o módulo em js/perm.js com grupo: 'consultas').
@@ -24,7 +25,7 @@ export const CONSULTAS = [
   { id: 'pedido', modulo: 'pedido', href: 'pedido.html', icone: 'shopping-cart', nome: 'Pedido',
     desc: 'Pedido de compras com a sugestão pelas vendas do período, pedido curto, por indústria, parados e cobertura.' },
   { id: 'historico', modulo: 'historico', href: 'historico.html', icone: 'chart-line', nome: 'Histórico de vendas',
-    desc: 'Receita, custo e margem mês a mês, com gráficos e os produtos mais vendidos, importando o relatório do Trier.' },
+    desc: 'Receita, custo e margem mês a mês, com gráficos e os produtos mais vendidos, direto do sistema.' },
   { id: 'controlados', modulo: 'controlados', href: 'controlados.html', icone: 'clipboard-check', nome: 'Controlados',
     desc: 'Conferência dos produtos controlados (entradas, vendas com receita, perdas e saldo) e contagem do estoque por lote.' },
   // Só administradores: o módulo 'dre' não existe em js/perm.js, então ninguém mais o recebe
@@ -44,7 +45,7 @@ export function iniciar({ atual, modulos, titulo, montar }) {
 export class PonteDesligada extends Error {}
 
 // Dados fictícios no modo demonstração, para testar sem a ponte
-const DEMOS = { crediario: demoCrediario, produtos: demoProdutos, orcamento: demoOrcamento, dre: demoDre, pedido: demoPedido, controlados: demoControlados };
+const DEMOS = { crediario: demoCrediario, produtos: demoProdutos, orcamento: demoOrcamento, dre: demoDre, pedido: demoPedido, historico: demoHistorico, controlados: demoControlados };
 
 export async function api(caminho, demo) {
   if (DEMO) {

@@ -1,59 +1,47 @@
-// Histórico de vendas mensais: importa o relatório "Totais por Produto" do Trier (um mês por vez)
-// e mostra receita, custo, margem, gráficos e top produtos com filtros.
-// Cada mês é um documento em vendas_mensais/{AAAA-MM} com a lista de produtos (campos curtos para caber no limite).
-import { iniciar, db, lerPlanilha, numero } from './comum.js';
-import { ehAdmin } from '../../js/perm.js';
-import { $, $$, esc, html, icone, toast, mensagemErro, normalizar, agoraLocal, fmtMoeda } from '../../js/util.js';
+// Histórico de vendas mensais: lê as vendas por produto direto do sistema da farmácia (Trier), pela ponte
+// (rota /vendas/mensal, ponte 2.5), e mostra receita, custo, margem, gráficos e top produtos com filtros.
+// Antes era preciso importar o relatório "Totais por Produto" mês a mês; agora nada fica guardado na nuvem.
+import { iniciar } from './comum.js';
+import { api, telaErro } from '../../consultas/js/comum.js';
+import { $, $$, esc, html, icone, toast, normalizar, fmtMoeda } from '../../js/util.js';
 
+// Nomes dos grupos usados na farmácia (os outros vêm do cadastro do Trier)
 const GRUPOS = { 10000: 'Conveniência', 4000: 'Genérico', 9000: 'Correlatos', 3000: 'Referência', 2000: 'Similar', 8000: 'Perfumaria' };
-const nomeGrupo = (g) => GRUPOS[g] || 'Outros';
+let gruposTrier = {};
+const nomeGrupo = (g) => GRUPOS[g] || gruposTrier[g] || 'Outros';
 const SEM_GRUPO = 'sem';
+const MAX_MESES = 24;
+const CHAVE_PERIODO = 'farmarotina-historico-periodo';
 
-// Cabeçalhos aceitos no export do Trier (sem acento, minúsculo, só letras e números) -> campo interno
-const ALIASES = {
-  codigo: 'c', descrproduto: 'd', descricaoproduto: 'd', produto: 'd', laboratorio: 'l', grupo: 'g',
-  qtdvend: 'q', qtdvendida: 'q', custounitario: 'cu', totalvlrbruto: 'vb', valordescacres: 'vd', valordesconto: 'vd',
-  totalvlrvend: 'vl', totalvlrvenda: 'vl',
-};
-const OBRIGATORIAS = { c: 'código', d: 'descrição', q: 'qtd vendida', vl: 'valor líquido' };
-const cabecalho = (t) => String(t ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-
-let meses = [];   // [{ id: 'AAAA-MM', itens: [...] }]
-
-// O relatório do Trier termina com uma linha "Total Geral:" — ela não é produto e dobraria os totais.
-// (O sistema antigo gravava essa linha; aqui ela é descartada na importação e ignorada nos dados já salvos.)
-const ehLinhaDeTotal = (i) => /total/i.test(String(i.c)) || /^total/i.test(String(i.d));
+let meses = [];   // [{ id: 'AAAA-MM', itens: [{ c, d, l, g, q, cu, vb, vd, vl }] }]
 let graficos = {};
 
-// ---------- importação ----------
-function lerTotaisPorProduto(linhas) {
-  // O cabeçalho costuma ser a 1ª linha; procura nas primeiras 30 para tolerar títulos acima
-  let iCab = -1;
-  let mapa = null;
-  for (let i = 0; i < Math.min(30, linhas.length); i++) {
-    const m = {};
-    (linhas[i] || []).forEach((t, col) => { const k = ALIASES[cabecalho(t)]; if (k && m[k] === undefined) m[k] = col; });
-    if (m.c !== undefined && Object.keys(m).length >= 3) { iCab = i; mapa = m; break; }
-  }
-  const faltando = Object.entries(OBRIGATORIAS).filter(([k]) => !mapa || mapa[k] === undefined).map(([, n]) => n);
-  if (faltando.length) throw new Error(`Não encontrei estas colunas no arquivo (confira o cabeçalho do export do Trier): ${faltando.join(', ')}`);
+// ---------- meses ----------
+const mesLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+function somarMeses(m, n) {
+  const [a, b] = m.split('-').map(Number);
+  return mesLocal(new Date(a, b - 1 + n, 1));
+}
+const contarMeses = (de, ate) => (Number(ate.slice(0, 4)) - Number(de.slice(0, 4))) * 12 + Number(ate.slice(5)) - Number(de.slice(5)) + 1;
 
-  const itens = [];
-  for (const l of linhas.slice(iCab + 1)) {
-    const v = (k) => (mapa[k] === undefined ? null : l?.[mapa[k]]);
-    const codigo = String(v('c') ?? '').trim();
-    if (!codigo || codigo.toLowerCase() === 'nan' || /total/i.test(codigo)) continue;
-    const g = parseInt(numero(v('g')), 10);
-    itens.push({
-      c: codigo, d: String(v('d') ?? '').trim(), l: String(v('l') ?? '').trim(), g: Number.isFinite(g) && g ? g : null,
-      q: numero(v('q')), cu: numero(v('cu')), vb: numero(v('vb')), vd: numero(v('vd')), vl: numero(v('vl')),
-    });
-  }
-  return itens;
+function periodoSalvo() {
+  try {
+    const p = JSON.parse(localStorage.getItem(CHAVE_PERIODO) || 'null');
+    if (/^\d{4}-\d{2}$/.test(p?.de) && /^\d{4}-\d{2}$/.test(p?.ate)) return p;
+  } catch { /* usa o padrão */ }
+  return { de: somarMeses(mesLocal(), -11), ate: mesLocal() };  // últimos 12 meses, contando o atual
 }
 
-async function gravarMes(mes, itens) {
-  await db.definir('vendas_mensais', mes, { mes, itens, total: itens.length, importadoEm: agoraLocal() });
+// Resposta da ponte -> meses com a lista de produtos (mesmos campos que o relatório importado usava)
+function montarMeses(r) {
+  gruposTrier = Object.fromEntries(Object.entries(r.grupos || {}).map(([k, v]) => [k, v.replace(/\(não usar\)/i, '').trim()]));
+  const porMes = new Map();
+  for (const [mes, id, q, cu, vb, vl] of r.linhas) {
+    const [d, lab, g] = r.produtos[id] || [`Produto ${id}`, null, null];
+    if (!porMes.has(mes)) porMes.set(mes, []);
+    porMes.get(mes).push({ c: String(id), d, l: (r.laboratorios[lab] || '').trim(), g: g || null, q, cu, vb, vd: vl - vb, vl });
+  }
+  return [...porMes.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([id, itens]) => ({ id, itens }));
 }
 
 // ---------- agregações (mesmas contas do sistema antigo) ----------
@@ -86,25 +74,18 @@ iniciar({
   modulo: 'historico',
   titulo: 'Histórico de vendas',
   async montar(main) {
+    const p = periodoSalvo();
     main.append(html(`<div class="pagina larga">
       <div class="pagina-topo">
         <h1>${icone('chart-line')} Histórico de vendas</h1>
-        <button type="button" class="btn pri" data-abrir-importar>${icone('upload')} Importar mês</button>
+        <form class="periodo-historico" data-periodo>
+          <label>De <input type="month" data-de value="${p.de}" max="${mesLocal()}" required></label>
+          <label>até <input type="month" data-ate value="${p.ate}" max="${mesLocal()}" required></label>
+          <button type="submit" class="btn pri">${icone('refresh')} Buscar</button>
+        </form>
       </div>
-      <section class="cartao" data-importar hidden>
-        <div class="cartao-topo"><h2>Importar relatório mensal do Trier</h2></div>
-        <p class="mudo pequeno">Envie o export <b>Totais por Produto</b> (.xlsx, .xls ou .csv) de um único mês. Reenviar o mesmo mês substitui os dados.</p>
-        <div class="grade">
-          <div class="campo lg-m"><label class="rotulo">Mês de referência</label><input type="month" data-mes></div>
-          <div class="campo lg-m"><label class="rotulo">Arquivo do Trier</label><input type="file" accept=".xlsx,.xls,.csv" data-arquivo></div>
-        </div>
-        <div class="acoes"><button type="button" class="btn pri" data-importar-mes>${icone('check')} Importar</button></div>
-        <details class="importar-backup"><summary>Trazer dados do sistema antigo (arquivo .json)</summary>
-          <p class="mudo pequeno">Use uma vez, com o arquivo <code>historico_migracao.json</code> gerado do banco antigo.</p>
-          <input type="file" accept=".json,application/json" data-backup>
-        </details>
-      </section>
-      <div class="vazio cartao" data-sem-dados hidden>Nenhum mês importado ainda. Use <b>Importar mês</b>.</div>
+      <p class="mudo pequeno">Vendas lidas direto do sistema da farmácia, como o relatório <b>Totais por Produto</b>. Até ${MAX_MESES} meses por vez.</p>
+      <div data-situacao></div>
       <div class="historico" data-painel hidden>
         <aside class="cartao filtros-historico">
           <div class="filtro-bloco"><h3>Mês</h3><div data-f-meses></div></div>
@@ -131,47 +112,68 @@ iniciar({
       </div>
     </div>`));
 
-    ligarImportacao(main);
-    await carregarMeses(main);
+    $('[data-periodo]', main).onsubmit = (e) => { e.preventDefault(); carregar(main); };
+    // "Tentar de novo" da tela de erro da ponte
+    window.addEventListener('hashchange', () => carregar(main));
+    await carregar(main);
   },
 });
 
-async function carregarMeses(main) {
+let pedidoAtual = 0;
+async function carregar(main) {
+  const de = $('[data-de]', main).value;
+  const ate = $('[data-ate]', main).value;
+  const situacao = $('[data-situacao]', main);
+  if (!de || !ate || ate < de) { toast('Confira os meses: o início precisa vir antes do fim.', 'erro'); return; }
+  if (contarMeses(de, ate) > MAX_MESES) { toast(`Escolha no máximo ${MAX_MESES} meses.`, 'erro'); return; }
+  localStorage.setItem(CHAVE_PERIODO, JSON.stringify({ de, ate }));
+  const meu = ++pedidoAtual;
+  const botao = $('[data-periodo] button', main);
+  botao.disabled = true;
+  situacao.innerHTML = `<div class="vazio cartao">${icone('loader-2 girar')} Lendo as vendas de ${rotuloMes(de)} a ${rotuloMes(ate)}…</div>`;
   try {
-    const docs = await db.listar('vendas_mensais', { ordem: 'mes', desc: false, limite: 240 });
-    meses = docs.map((d) => ({ id: d.mes, itens: (d.itens || []).filter((i) => !ehLinhaDeTotal(i)), importadoEm: d.importadoEm }));
+    const r = await api(`/vendas/mensal?de=${de}&ate=${ate}`, 'historico');
+    if (meu !== pedidoAtual) return;
+    meses = montarMeses(r);
+    situacao.innerHTML = meses.length ? '' : '<div class="vazio cartao">Nenhuma venda no período escolhido.</div>';
   } catch (e) {
-    toast(mensagemErro(e), 'erro');
+    if (meu !== pedidoAtual) return;
+    console.error(e);
     meses = [];
+    situacao.innerHTML = telaErro(e);
+  } finally {
+    if (meu === pedidoAtual) botao.disabled = false;
   }
-  $('[data-sem-dados]', main).hidden = meses.length > 0;
   $('[data-painel]', main).hidden = meses.length === 0;
-  if (!meses.length) { $('[data-importar]', main).hidden = false; return; }
+  if (!meses.length) return;
   montarFiltros(main);
   atualizar(main);
 }
 
 function montarFiltros(main) {
-  const admin = ehAdmin();
+  const atual = mesLocal();
   $('[data-f-meses]', main).innerHTML = meses.map((m) => `<label class="check pequeno"><input type="checkbox" value="${m.id}" checked>
-    <span>${rotuloMes(m.id)} <small class="mudo">${m.itens.length} itens</small></span>
-    ${admin ? `<button type="button" class="link-apagar" data-apagar-mes="${m.id}" title="Apagar este mês">${icone('trash')}</button>` : ''}</label>`).join('');
+    <span>${rotuloMes(m.id)}${m.id === atual ? ' <small class="mudo">(até hoje)</small>' : ''} <small class="mudo">${m.itens.length} itens</small></span></label>`).join('');
 
   const grupos = new Map();
   for (const m of meses) for (const i of m.itens) grupos.set(i.g ?? SEM_GRUPO, i.g ? nomeGrupo(i.g) : 'Sem grupo');
   $('[data-f-grupos]', main).innerHTML = [...grupos.entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))
     .map(([k, n]) => `<label class="check pequeno"><input type="checkbox" value="${k}" checked><span>${esc(n)}</span></label>`).join('');
 
+  // Mantém os laboratórios que já estavam marcados ao trocar o período
+  const antes = marcados(main, '[data-f-labs]');
   const labs = new Set();
   for (const m of meses) for (const i of m.itens) if (i.l) labs.add(i.l);
   $('[data-f-labs]', main).innerHTML = [...labs].sort((a, b) => a.localeCompare(b, 'pt-BR'))
-    .map((l) => `<label class="check pequeno" data-lab="${esc(normalizar(l))}"><input type="checkbox" value="${esc(l)}"><span>${esc(l)}</span></label>`).join('');
+    .map((l) => `<label class="check pequeno" data-lab="${esc(normalizar(l))}"><input type="checkbox" value="${esc(l)}"${antes.has(l) ? ' checked' : ''}><span>${esc(l)}</span></label>`).join('');
+  const busca = $('[data-busca-lab]', main);
+  if (busca.value) busca.dispatchEvent(new Event('input'));
 
   const aside = $('.filtros-historico', main);
   if (!aside.dataset.ligado) {
     aside.dataset.ligado = '1';
     aside.addEventListener('change', () => atualizar(main));
-    $('[data-busca-lab]', main).addEventListener('input', (e) => {
+    busca.addEventListener('input', (e) => {
       const t = normalizar(e.target.value);
       for (const el of $$('[data-lab]', main)) el.hidden = t && !el.dataset.lab.includes(t);
     });
@@ -180,17 +182,6 @@ function montarFiltros(main) {
       for (const c of $$('[data-f-labs] input', main)) c.checked = false;
       atualizar(main);
     };
-    aside.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-apagar-mes]');
-      if (!b) return;
-      e.preventDefault();
-      if (!confirm(`Apagar as vendas de ${rotuloMes(b.dataset.apagarMes)}? Dá para importar de novo depois.`)) return;
-      try {
-        await db.apagar('vendas_mensais', b.dataset.apagarMes);
-        toast('Mês apagado');
-        await carregarMeses(main);
-      } catch (err) { toast(mensagemErro(err), 'erro'); }
-    });
   }
 }
 
@@ -271,57 +262,5 @@ function desenharGraficos(main, porMes, porGrupo, porLab) {
     data: { labels: porLab.map((l) => l.chave), datasets: [{ data: porLab.map((l) => l.vl), backgroundColor: c.pri, borderRadius: 4 }] },
     options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: dica }, scales: { x: { ticks: { callback: moeda } } } },
   });
-}
-
-function ligarImportacao(main) {
-  const painel = $('[data-importar]', main);
-  $('[data-abrir-importar]', main).onclick = () => { painel.hidden = !painel.hidden; };
-  const agora = new Date();
-  agora.setMonth(agora.getMonth() - 1); // padrão: mês passado
-  $('[data-mes]', main).value = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
-
-  $('[data-importar-mes]', main).onclick = async (ev) => {
-    const mes = $('[data-mes]', main).value;
-    const arq = $('[data-arquivo]', main).files[0];
-    if (!/^\d{4}-\d{2}$/.test(mes)) { toast('Informe o mês de referência', 'erro'); return; }
-    if (!arq) { toast('Selecione o arquivo do Trier', 'erro'); return; }
-    if (meses.some((m) => m.id === mes) && !confirm(`${rotuloMes(mes)} já foi importado. Substituir pelos dados deste arquivo?`)) return;
-    ev.target.disabled = true;
-    try {
-      const itens = lerTotaisPorProduto(await lerPlanilha(arq));
-      if (!itens.length) throw new Error('Nenhum registro válido encontrado no arquivo.');
-      await gravarMes(mes, itens);
-      toast(`${rotuloMes(mes)} importado: ${itens.length} produtos`, 'ok');
-      $('[data-arquivo]', main).value = '';
-      painel.hidden = true;
-      await carregarMeses(main);
-    } catch (e) {
-      console.error(e);
-      toast(e.code ? mensagemErro(e) : `Erro ao processar o arquivo: ${e.message}`, 'erro');
-    } finally { ev.target.disabled = false; }
-  };
-
-  $('[data-backup]', main).onchange = async (ev) => {
-    const arq = ev.target.files[0];
-    ev.target.value = '';
-    if (!arq) return;
-    try {
-      const dados = JSON.parse(await arq.text());
-      if (dados?.tipo !== 'farmarotina-historico-vendas' || typeof dados.meses !== 'object') throw new Error('Este não é o arquivo de migração do histórico.');
-      const lista = Object.entries(dados.meses).filter(([m]) => /^\d{4}-\d{2}$/.test(m));
-      const repetidos = lista.filter(([m]) => meses.some((x) => x.id === m)).map(([m]) => rotuloMes(m));
-      if (!confirm(`Importar ${lista.length} mês(es): ${lista.map(([m]) => rotuloMes(m)).join(', ')}?${repetidos.length ? `\n\nJá existem e serão substituídos: ${repetidos.join(', ')}.` : ''}`)) return;
-      for (const [i, [mes, itens]] of lista.entries()) {
-        toast(`Importando ${rotuloMes(mes)} (${i + 1}/${lista.length})…`);
-        await gravarMes(mes, itens.filter((x) => !ehLinhaDeTotal(x)));
-      }
-      toast(`${lista.length} mês(es) trazidos do sistema antigo`, 'ok');
-      painel.hidden = true;
-      await carregarMeses(main);
-    } catch (e) {
-      console.error(e);
-      toast(e.code ? mensagemErro(e) : e.message, 'erro');
-    }
-  };
 }
 

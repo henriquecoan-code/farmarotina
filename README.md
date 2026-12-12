@@ -109,11 +109,10 @@ Usam o mesmo login do FarmaRotina e aparecem para quem tem o módulo liberado.
   - os ajustes da tela (quantidades, marcações) ficam guardados no aparelho até o fim do dia;
   - as regras ficam no Firebase, compartilhadas por toda a equipe. Ficam de fora: pedidos pendentes e entradas não confirmadas.
 - **Histórico de vendas** (`consultas/historico.html`):
-  - importa o relatório **Totais por Produto** do Trier (.xlsx, .xls ou .csv), um mês por vez;
+  - lê as vendas por produto **direto do Trier pela ponte** (rota `/vendas/mensal`, ponte 2.5), como o relatório **Totais por Produto**, sem importar planilha. Escolha o período (**De** e **até**, no máximo 24 meses; padrão os últimos 12, contando o mês atual até hoje) e clique em **Buscar**; o período fica guardado no aparelho;
+  - valor líquido de cada item = valor do item + rateio de acréscimo − rateio de desconto (a soma bate com o total das notas). Custo: custo médio do mês no Trier; sem ele, a última compra até o fim do mês; sem ela, o custo atual;
   - mostra receita, custo, margem, gráficos por mês, grupo e laboratório, e o top 20 de produtos, com filtros;
-  - cada mês fica salvo como um documento no Firebase;
-  - a linha "Total Geral:" do relatório é descartada (no sistema antigo ela entrava como produto e dobrava os totais).
-- **Dados do sistema antigo:** o arquivo `historico_migracao.json` (gerado do banco antigo, **fora** deste repositório) é importado uma vez em *Histórico de vendas → Importar mês → Trazer dados do sistema antigo*.
+  - nada fica salvo na nuvem. Os meses importados antes (coleção `vendas_mensais` no Firebase) continuam lá, mas a tela não usa mais.
 
 ### Consultas Trier (página separada, na pasta `consultas/`)
 Item **Consultas Trier** no menu → `consultas/consulta.html`, uma área à parte para os módulos que **leem o banco do sistema da farmácia (Trier)**, para o menu principal não ficar cheio. A página inicial mostra se a ponte está conectada e os módulos que a pessoa pode abrir; cada módulo tem sua permissão em Usuários.

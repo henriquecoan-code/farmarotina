@@ -195,7 +195,7 @@ Ficam em `usuarios/{uid}.preferencias` e acompanham a pessoa em qualquer aparelh
 | Página | Módulo | Dados |
 |---|---|---|
 | `pedido.html` | pedido | Lê o relatório "Sugestão de Compras" (.xls/.xlsx) no navegador; regras em `pedido_config`, `pedido_regras/{ean}`, `pedido_regras_marca/{marca}`; revisão em andamento no localStorage; exporta `EAN;quantidade` |
-| `historico.html` | historico | Importa "Totais por Produto" mês a mês para `vendas_mensais/{AAAA-MM}` (campos curtos `c, d, l, g, q, cu, vb, vd, vl`); painel com filtros e gráficos |
+| `historico.html` | historico | Lê as vendas por produto mês a mês pela ponte (`/vendas/mensal`, ponte 2.5) e monta os itens com campos curtos `c, d, l, g, q, cu, vb, vd, vl`; painel com filtros e gráficos. Nada fica salvo (a antiga `vendas_mensais` não é mais usada) |
 
 **`motor-pedido.js`** (portado do sistema Python antigo):
 - **Curva:** fora de A/B/C, não compra.
