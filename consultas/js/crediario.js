@@ -1,6 +1,7 @@
 // Crediário: consulta ao banco do Trier pela ponte local (pasta ponte/), somente leitura.
-// Abas: Cliente (o que tem em aberto), Recebimentos (conferência do caixa) e Em atraso.
-// Navegação pelo endereço: crediario.html#cliente=123, #aba=recebimentos, #aba=atrasados
+// Abas: Cliente (o que tem em aberto), Histórico (compras do cliente no período), Recebimentos (conferência do caixa)
+// e Em atraso.
+// Navegação pelo endereço: crediario.html#cliente=123, #aba=historico&cliente=123, #aba=recebimentos, #aba=atrasados
 import { NOME_FARMACIA } from '../../js/config.js';
 import { linkWhatsapp } from '../../js/agenda.js';
 import { imprimirFolha } from '../../js/export.js';
@@ -11,10 +12,11 @@ const api = (caminho) => apiPonte(caminho, 'crediario');
 
 const ABAS = [
   { id: 'cliente', rot: 'Cliente', icone: 'user-search' },
+  { id: 'historico', rot: 'Histórico', icone: 'history' },
   { id: 'recebimentos', rot: 'Recebimentos', icone: 'receipt' },
   { id: 'atrasados', rot: 'Em atraso', icone: 'alert-triangle' },
 ];
-const estado = { busca: '', de: '', ate: '', diasAtraso: '1', filtroAtraso: '' }; // lembra os filtros enquanto o app está aberto
+const estado = { busca: '', de: '', ate: '', diasAtraso: '1', filtroAtraso: '', histDe: '', histAte: '' }; // lembra os filtros enquanto o app está aberto
 
 const moeda = (n) => fmtMoeda(n || 0);
 const soma = (l, f) => Math.round(l.reduce((s, x) => s + (typeof f === 'function' ? f(x) : x[f] || 0), 0) * 100) / 100;
@@ -27,6 +29,9 @@ function textoAtraso(dias) {
   if (dias === 0) return 'vence hoje';
   return dias === -1 ? 'vence amanhã' : `vence em ${-dias} dias`;
 }
+
+const enderecoAba = (aba, clienteId) =>
+  [aba === 'cliente' ? '' : `aba=${aba}`, clienteId ? `cliente=${clienteId}` : ''].filter(Boolean).join('&');
 
 async function paginaCrediario(main) {
   const query = new URLSearchParams(location.hash.slice(1));
@@ -46,15 +51,17 @@ async function paginaCrediario(main) {
 
   const corpo = $('.cred-corpo', main);
   $$('input[name="cred-aba"]', main).forEach((r) => {
-    r.onchange = () => { location.hash = r.value === 'cliente' ? '' : `aba=${r.value}`; };
+    // Entre Cliente e Histórico, continua no mesmo cliente
+    r.onchange = () => { location.hash = enderecoAba(r.value, ['cliente', 'historico'].includes(r.value) ? clienteId : null); };
   });
   $('[data-imprimir]', main).onclick = () => window.print();
 
   try {
     if (aba === 'recebimentos') await abaRecebimentos(corpo);
     else if (aba === 'atrasados') await abaAtrasados(corpo);
+    else if (aba === 'historico' && clienteId) await abaHistorico(corpo, Number(clienteId));
     else if (clienteId) await abaCliente(corpo, Number(clienteId));
-    else abaBusca(corpo);
+    else abaBusca(corpo, aba);
   } catch (e) {
     console.error(e);
     corpo.innerHTML = telaErro(e);
@@ -62,9 +69,9 @@ async function paginaCrediario(main) {
 }
 
 // ---------- Cliente: busca ----------
-function linhaBusca(c) {
+function linhaBusca(c, aba) {
   return `<div class="cred-linha"><button type="button" class="btn icone cred-info" data-info="${c.id}" title="Ver cadastro de ${esc(c.nome)}" aria-label="Ver cadastro de ${esc(c.nome)}">${icone('info-circle')}</button>
-    <a class="linha ${c.vencido > 0 ? 'com-alerta perigo' : ''}" href="#cliente=${c.id}">
+    <a class="linha ${c.vencido > 0 ? 'com-alerta perigo' : ''}" href="#${enderecoAba(aba, c.id)}">
     <div class="linha-texto"><div class="linha-titulo">${esc(c.nome)}
       ${c.bloqueado ? '<span class="selo-texto perigo">Bloqueado</span>' : ''}${!c.ativo ? ' <span class="selo-texto">Inativo</span>' : ''}</div>
       <div class="linha-sub">Cód. ${c.id}${c.cpf ? ` · ${esc(c.cpf)}` : ''}${c.telefone ? ` · ${esc(c.telefone)}` : ''}</div></div>
@@ -72,7 +79,8 @@ function linhaBusca(c) {
       : '<span class="mudo">nada em aberto</span>'}</div></a></div>`;
 }
 
-function abaBusca(corpo) {
+// Serve às abas Cliente e Histórico: `aba` diz qual das duas abre ao escolher o cliente
+function abaBusca(corpo, aba) {
   corpo.innerHTML = `<div class="filtros"><div class="busca">${icone('search')}
       <input type="search" placeholder="Nome, código ou CPF do cliente" value="${esc(estado.busca)}" data-busca autocomplete="off" enterkeyhint="search"></div></div>
     <div class="lista" data-resultado></div>`;
@@ -93,7 +101,7 @@ function abaBusca(corpo) {
       const lista = await api(`/clientes?busca=${encodeURIComponent(termo)}`);
       if (meu !== pedido) return;
       resultado.innerHTML = lista.length
-        ? lista.map(linhaBusca).join('') + (lista.length >= 30 ? '<div class="vazio mudo">Mostrando os 30 primeiros. Digite mais do nome para filtrar.</div>' : '')
+        ? lista.map((c) => linhaBusca(c, aba)).join('') + (lista.length >= 30 ? '<div class="vazio mudo">Mostrando os 30 primeiros. Digite mais do nome para filtrar.</div>' : '')
         : '<div class="vazio">Nenhum cliente encontrado.</div>';
     } catch (e) {
       if (meu === pedido) resultado.innerHTML = telaErro(e);
@@ -151,7 +159,8 @@ async function abaCliente(corpo, id) {
       <div class="cred-cliente-topo">
         <div><h2>${esc(c.nome)}</h2>
           <div class="mudo">Cód. ${c.id}${c.cpf ? ` · ${esc(c.cpf)}` : ''}${c.telefone ? ` · ${esc(c.telefone)}` : ''}</div></div>
-        <div class="botoes so-tela">${zap ? `<a class="btn whats" href="${esc(zap)}" target="_blank" rel="noopener">${icone('brand-whatsapp')} WhatsApp</a>` : ''}</div>
+        <div class="botoes so-tela"><a class="btn" href="#${enderecoAba('historico', c.id)}">${icone('history')} Histórico de compras</a>
+          ${zap ? `<a class="btn whats" href="${esc(zap)}" target="_blank" rel="noopener">${icone('brand-whatsapp')} WhatsApp</a>` : ''}</div>
       </div>
       ${c.bloqueado ? `<div class="alerta perigo">${icone('lock')}<span>Cliente <b>bloqueado</b> no Trier.</span></div>` : ''}
       ${!c.ativo ? `<div class="alerta atencao">${icone('user-off')}<span>Cadastro inativo no Trier.</span></div>` : ''}
@@ -240,6 +249,105 @@ async function abaCliente(corpo, id) {
     const marcadas = caixas.filter((x) => x.checked).map((x) => parcelas[x.dataset.i]);
     relatorioProdutos(c, marcadas.length ? marcadas : parcelas, !!marcadas.length);
   };
+}
+
+// ---------- Histórico de compras do cliente ----------
+// Todas as compras do período (à vista e no crediário), agrupadas por nota, com os produtos. Padrão: últimos 3 meses.
+function mesesAtras(n) {
+  const [a, m, d] = hoje().split('-').map(Number);
+  const ultimoDia = new Date(a, m - n, 0).getDate(); // 31/05 menos 3 meses = 28/02, não 03/03
+  const alvo = new Date(a, m - 1 - n, Math.min(d, ultimoDia), 12);
+  return `${alvo.getFullYear()}-${String(alvo.getMonth() + 1).padStart(2, '0')}-${String(alvo.getDate()).padStart(2, '0')}`;
+}
+const PERIODOS_HIST = [[3, '3 meses'], [6, '6 meses'], [12, '1 ano']];
+const FORMA_PAGTO = { 1: 'À vista', 4: 'Crediário' };
+const formasTxt = (formas) => [...new Set((formas || []).map((f) => FORMA_PAGTO[f] || 'Outra forma'))].join(' + ');
+
+async function abaHistorico(corpo, id) {
+  estado.histDe ||= mesesAtras(3);
+  estado.histAte ||= hoje();
+  corpo.innerHTML = `<a class="voltar so-tela" href="#aba=historico">${icone('arrow-left')} Buscar outro cliente</a>
+    <div class="filtros so-tela">
+      <label class="filtro-data">De <input type="date" value="${estado.histDe}" data-f="histDe"></label>
+      <label class="filtro-data">Até <input type="date" value="${estado.histAte}" data-f="histAte"></label>
+      ${PERIODOS_HIST.map(([n, rot]) => `<button type="button" class="btn" data-meses="${n}">${rot}</button>`).join('')}
+    </div>
+    <div class="cred-corpo" data-resultado></div>`;
+  const resultado = $('[data-resultado]', corpo);
+  let pedido = 0;
+
+  const carregar = async () => {
+    const meu = ++pedido;
+    const { histDe: de, histAte: ate } = estado;
+    if (!de || !ate || ate < de) {
+      resultado.innerHTML = `<div class="alerta atencao">${icone('calendar')}<span>Informe as duas datas, com a inicial antes da final.</span></div>`;
+      return;
+    }
+    resultado.innerHTML = `<div class="vazio">${icone('loader-2 girar')} Carregando…</div>`;
+    try {
+      const r = await api(`/clientes/${id}/compras?de=${de}&ate=${ate}`);
+      if (meu !== pedido) return;
+      // Ponte antiga (antes da 2.7) não conhece a rota e devolve a tela do cliente, sem os itens
+      resultado.innerHTML = r.itens ? desenharHistorico(r, de, ate)
+        : `<div class="alerta atencao">${icone('plug-connected-x')}<span>A ponte deste computador está desatualizada (precisa da versão 2.7). Feche a janela da ponte e abra de novo.</span></div>`;
+    } catch (e) {
+      if (meu === pedido) resultado.innerHTML = telaErro(e);
+    }
+  };
+  $$('[data-f]', corpo).forEach((el) => { el.onchange = () => { estado[el.dataset.f] = el.value; carregar(); }; });
+  $$('[data-meses]', corpo).forEach((b) => {
+    b.onclick = () => {
+      estado.histDe = mesesAtras(Number(b.dataset.meses));
+      estado.histAte = hoje();
+      $$('[data-f]', corpo).forEach((el) => { el.value = estado[el.dataset.f]; });
+      carregar();
+    };
+  });
+  await carregar();
+}
+
+function desenharHistorico({ cliente: c, itens }, de, ate) {
+  const notas = new Map();
+  for (const i of itens) {
+    const chave = `${i.filial}-${i.nota}`;
+    if (!notas.has(chave)) notas.set(chave, { ...i, itens: [] });
+    notas.get(chave).itens.push(i);
+  }
+  const lista = [...notas.values()].map((n) => ({ ...n, total: soma(n.itens, 'total') }));
+  const compras = lista.filter((n) => !n.devolucao);
+  const devolucoes = lista.filter((n) => n.devolucao);
+  const comprado = soma(compras, 'total');
+  const devolvido = soma(devolucoes, 'total');
+
+  return `<section class="cartao cred-cliente">
+      <div class="cred-cliente-topo">
+        <div><h2>${esc(c.nome)}</h2>
+          <div class="mudo">Cód. ${c.id}${c.cpf ? ` · ${esc(c.cpf)}` : ''}${c.telefone ? ` · ${esc(c.telefone)}` : ''}</div>
+          <div class="mudo">Compras de ${fmtData(de)} a ${fmtData(ate)}</div></div>
+        <div class="botoes so-tela"><a class="btn" href="#cliente=${c.id}">${icone('wallet')} Ver crediário</a></div>
+      </div>
+      <div class="metricas cred-metricas">
+        <div class="metrica"><div class="metrica-rotulo">Total comprado</div><div class="metrica-valor">${moeda(comprado - devolvido)}</div>
+          <div class="mudo pequeno">${devolvido ? `já sem ${moeda(devolvido)} devolvidos` : 'à vista e no crediário'}</div></div>
+        <div class="metrica"><div class="metrica-rotulo">Compras</div><div class="metrica-valor">${compras.length}</div>
+          <div class="mudo pequeno">${devolucoes.length ? `${devolucoes.length} devolução(ões)` : ''}</div></div>
+        <div class="metrica"><div class="metrica-rotulo">Média por compra</div><div class="metrica-valor">${compras.length ? moeda(comprado / compras.length) : '—'}</div></div>
+        <div class="metrica"><div class="metrica-rotulo">Última compra</div><div class="metrica-valor">${compras.length ? fmtData(compras[0].data) : '—'}</div>
+          <div class="mudo pequeno">no período</div></div>
+      </div>
+    </section>
+    ${lista.length ? `<section class="temp-dia"><table class="mini-tabela cred-historico">
+      <thead><tr><th>Produto</th><th class="num">Qtd.</th><th class="num">Valor</th></tr></thead>
+      ${lista.map((n) => {
+        const sinal = n.devolucao ? -1 : 1;
+        return `<tbody><tr class="cred-grupo"><td colspan="2"><b>${fmtData(n.data)}</b> ${hora(n.hora)} · nota ${n.nota}${n.devolucao
+          ? ' <span class="selo-texto atencao">Devolução</span>' : formasTxt(n.formas) ? ` · ${formasTxt(n.formas)}` : ''}</td>
+          <td class="num"><b>${moeda(n.total * sinal)}</b></td></tr>
+          ${n.itens.map((i) => `<tr><td>${esc(i.produto || `Produto ${i.produtoId}`)}</td><td class="num">${qtdTxt(i.quantidade * sinal)}</td>
+            <td class="num">${moeda(i.total * sinal)}</td></tr>`).join('')}</tbody>`;
+      }).join('')}</table></section>
+      <p class="mudo pequeno">Só aparecem as compras em que o cliente foi identificado na venda.</p>`
+    : '<div class="vazio cartao">Nenhuma compra deste cliente nesse período.</div>'}`;
 }
 
 // ---------- Produtos das notas (relatório Data | Produto | Qtd. | Valor total) ----------

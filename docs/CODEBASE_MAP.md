@@ -180,7 +180,7 @@ Ficam em `usuarios/{uid}.preferencias` e acompanham a pessoa em qualquer aparelh
 
 | Página | Módulo | Rotas da ponte | Grava no Firestore |
 |---|---|---|---|
-| `crediario.html` | crediario | `/clientes`, `/clientes/:id`, `/clientes/:id/cadastro`, `/recebimentos`, `/atrasados` | nada |
+| `crediario.html` | crediario | `/clientes`, `/clientes/:id`, `/clientes/:id/cadastro`, `/clientes/:id/compras` (aba Histórico, ponte 2.7), `/recebimentos`, `/atrasados` | nada |
 | `produtos.html` | produtos | `/produtos`, `/produtos/:id`, `/produtos/:id/info` | nada |
 | `orcamento.html` | orcamento | `/orcamento/produtos` (sem custo/margem) | `orcamentos` (com nome e telefone do cliente) |
 | `dre.html` | dre (só admin) | `/dre?de=&ate=` (máx. 12 meses) | `dre_regras`, `dre_ajustes` |
