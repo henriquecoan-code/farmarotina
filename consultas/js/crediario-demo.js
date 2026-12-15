@@ -61,6 +61,8 @@ export function demoCrediario(caminho) {
       [150, 3720, [4], false, [[25352, 'LOSARTANA POT 50MG 30CP REV', 3, 20.04]]],
     ];
     return {
+      farmacia: { nome: 'FARMACIA EXEMPLO', razaoSocial: 'FARMACIA EXEMPLO LTDA', cnpj: '12.345.678/0001-90', inscEstadual: '123456789', endereco: 'RUA DAS FLORES',
+        numero: '10', complemento: 'SALA 01', bairro: 'CENTRO', cidade: 'SAO PAULO', uf: 'SP', cep: '01001000', telefone: '(11) 3333-1234', email: 'contato@exemplo.com' },
       cliente: { id: c.id, nome: c.nome, cpf: c.cpf, telefone: c.telefone, bloqueado: !!c.bloqueado, ativo: true },
       itens: (c.id === 990 ? [] : COMPRAS).filter(([d]) => dia(d) >= de && dia(d) <= ate)
         .flatMap(([d, nota, formas, devolucao, itens]) => itens.map(([produtoId, produto, quantidade, total]) => (

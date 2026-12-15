@@ -245,7 +245,8 @@ export async function cadastroCliente(pool, { rede }, id) {
 // farmácia com outro CNPJ. Devoluções (tip_venda 'D') vêm marcadas, para a tela descontar; vendas excluídas ficam fora.
 // Conferido em 90 dias: a soma de VALOR_ITEM bate com o tot_nota em todas as notas de clientes.
 // formas = códigos de cadvlrfp.cod_formapag (1 = à vista, 4 = crediário).
-export async function comprasCliente(pool, { rede }, id, de, ate) {
+// farmacia = dados da filial em uso (cadfilia), para o cabeçalho do relatório impresso (ponte 2.8).
+export async function comprasCliente(pool, { rede, filial }, id, de, ate) {
   const { rows: [cli] } = await pool.query(`
     SELECT cl.cod_cliente AS id, cl.nom_cliente AS nome, cl.num_cnpj AS cpf, ${telefone} AS telefone,
            cl.flg_bloqueado = 'S' AS bloqueado, coalesce(cl.flg_ativo, 'A') <> 'I' AS ativo
@@ -266,7 +267,13 @@ export async function comprasCliente(pool, { rede }, id, de, ate) {
      WHERE cv.cod_rede = $1 AND cv.cod_cliente = $2 AND cv.dat_emissao BETWEEN $3 AND $4
        AND coalesce(cv.flg_excluido, 'N') <> 'S' AND cv.tip_venda IN ('V', 'D')
      ORDER BY cv.dat_emissao DESC, cv.hor_emissao DESC, cv.cod_filial DESC, cv.num_nota DESC, i.num_sequencial`, [rede, id, de, ate]);
-  return { cliente: cli, itens: itens.map((i) => ({ ...i, quantidade: Number(i.quantidade), total: Number(i.total) })) };
+  const { rows: [farmacia] } = await pool.query(`
+    SELECT coalesce(nullif(trim(nom_fantasia), ''), trim(nom_filial)) AS nome, trim(raz_social) AS "razaoSocial", trim(num_cnpj) AS cnpj,
+           trim(num_inscest) AS "inscEstadual", trim(end_filial) AS endereco, trim(num_endereco) AS numero, trim(cmp_endereco) AS complemento,
+           trim(bai_filial) AS bairro, trim(cid_filial) AS cidade, trim(est_filial) AS uf, trim(cep_filial) AS cep,
+           trim(num_fone) AS telefone, trim(nom_email) AS email
+      FROM cadfilia WHERE cod_rede = $1 AND cod_filial = $2`, [rede, filial]);
+  return { farmacia: farmacia || null, cliente: cli, itens: itens.map((i) => ({ ...i, quantidade: Number(i.quantidade), total: Number(i.total) })) };
 }
 
 export async function recebimentos(pool, { rede, filial }, de, ate) {

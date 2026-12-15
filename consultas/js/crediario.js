@@ -290,6 +290,7 @@ async function abaHistorico(corpo, id) {
       // Ponte antiga (antes da 2.7) não conhece a rota e devolve a tela do cliente, sem os itens
       resultado.innerHTML = r.itens ? desenharHistorico(r, de, ate)
         : `<div class="alerta atencao">${icone('plug-connected-x')}<span>A ponte deste computador está desatualizada (precisa da versão 2.7). Feche a janela da ponte e abra de novo.</span></div>`;
+      if (r.itens?.length) ligarSelecao(resultado, r, de, ate);
     } catch (e) {
       if (meu === pedido) resultado.innerHTML = telaErro(e);
     }
@@ -308,6 +309,7 @@ async function abaHistorico(corpo, id) {
 
 function desenharHistorico({ cliente: c, itens }, de, ate) {
   const notas = new Map();
+  const indice = new Map(itens.map((i, k) => [i, k]));
   for (const i of itens) {
     const chave = `${i.filial}-${i.nota}`;
     if (!notas.has(chave)) notas.set(chave, { ...i, itens: [] });
@@ -324,7 +326,8 @@ function desenharHistorico({ cliente: c, itens }, de, ate) {
         <div><h2>${esc(c.nome)}</h2>
           <div class="mudo">Cód. ${c.id}${c.cpf ? ` · ${esc(c.cpf)}` : ''}${c.telefone ? ` · ${esc(c.telefone)}` : ''}</div>
           <div class="mudo">Compras de ${fmtData(de)} a ${fmtData(ate)}</div></div>
-        <div class="botoes so-tela"><a class="btn" href="#cliente=${c.id}">${icone('wallet')} Ver crediário</a></div>
+        <div class="botoes so-tela">${itens.length ? `<button type="button" class="btn" data-selecionar aria-pressed="false">${icone('list-check')} Selecionar para relatório</button>` : ''}
+          <a class="btn" href="#cliente=${c.id}">${icone('wallet')} Ver crediário</a></div>
       </div>
       <div class="metricas cred-metricas">
         <div class="metrica"><div class="metrica-rotulo">Total comprado</div><div class="metrica-valor">${moeda(comprado - devolvido)}</div>
@@ -340,14 +343,103 @@ function desenharHistorico({ cliente: c, itens }, de, ate) {
       <thead><tr><th>Produto</th><th class="num">Qtd.</th><th class="num">Valor</th></tr></thead>
       ${lista.map((n) => {
         const sinal = n.devolucao ? -1 : 1;
-        return `<tbody><tr class="cred-grupo"><td colspan="2"><b>${fmtData(n.data)}</b> ${hora(n.hora)} · nota ${n.nota}${n.devolucao
+        return `<tbody><tr class="cred-grupo"><td colspan="2"><input type="checkbox" class="cred-sel so-tela" data-nota aria-label="Marcar a nota ${n.nota} inteira"><b>${fmtData(n.data)}</b> ${hora(n.hora)} · nota ${n.nota}${n.devolucao
           ? ' <span class="selo-texto atencao">Devolução</span>' : formasTxt(n.formas) ? ` · ${formasTxt(n.formas)}` : ''}</td>
           <td class="num"><b>${moeda(n.total * sinal)}</b></td></tr>
-          ${n.itens.map((i) => `<tr><td>${esc(i.produto || `Produto ${i.produtoId}`)}</td><td class="num">${qtdTxt(i.quantidade * sinal)}</td>
+          ${n.itens.map((i) => `<tr><td><input type="checkbox" class="cred-sel so-tela" data-item="${indice.get(i)}" aria-label="Marcar ${esc(i.produto || `Produto ${i.produtoId}`)}">${esc(i.produto || `Produto ${i.produtoId}`)}</td><td class="num">${qtdTxt(i.quantidade * sinal)}</td>
             <td class="num">${moeda(i.total * sinal)}</td></tr>`).join('')}</tbody>`;
       }).join('')}</table></section>
-      <p class="mudo pequeno">Só aparecem as compras em que o cliente foi identificado na venda.</p>`
+      <p class="mudo pequeno">Só aparecem as compras em que o cliente foi identificado na venda.</p>
+      <div class="cred-barra-sel so-tela" data-barra hidden>
+        <div><b data-sel-resumo></b><small data-sel-aviso class="cred-saldo"></small></div>
+        <span class="botoes"><button type="button" class="btn" data-sel="todas">Marcar todas</button>
+          <button type="button" class="btn" data-sel="nenhuma">Limpar</button>
+          <button type="button" class="btn pri" data-sel-imprimir disabled>${icone('printer')} Imprimir relatório</button></span>
+      </div>`
     : '<div class="vazio cartao">Nenhuma compra deste cliente nesse período.</div>'}`;
+}
+
+// ---------- Relatório de compras para o cliente (seleção no Histórico) ----------
+// O botão "Selecionar para relatório" liga os quadradinhos: marca a nota inteira ou só alguns produtos.
+const nomeItem = (i) => i.produto || `Produto ${i.produtoId}`;
+const valorItem = (i) => (i.devolucao ? -i.total : i.total);
+
+function ligarSelecao(el, dados, de, ate) {
+  const { itens } = dados;
+  const tabela = $('.cred-historico', el);
+  const barra = $('[data-barra]', el);
+  const botao = $('[data-selecionar]', el);
+  const btnImprimir = $('[data-sel-imprimir]', el);
+  const caixas = $$('[data-item]', tabela);
+  const marcados = () => caixas.filter((x) => x.checked).map((x) => itens[x.dataset.item]);
+
+  const atualizar = () => {
+    for (const grupo of tabela.tBodies) {
+      const doGrupo = $$('[data-item]', grupo);
+      const n = doGrupo.filter((x) => x.checked).length;
+      const daNota = $('[data-nota]', grupo);
+      daNota.checked = n === doGrupo.length;
+      daNota.indeterminate = n > 0 && n < doGrupo.length;
+      doGrupo.forEach((x) => x.closest('tr').classList.toggle('marcada', x.checked));
+    }
+    const sel = marcados();
+    $('[data-sel-resumo]', barra).textContent = sel.length ? `${sel.length} produto(s) · ${moeda(soma(sel, valorItem))}` : 'Marque as compras ou os produtos';
+    // Compra marcada com devolução do mesmo produto de fora: o relatório sairia com valor a mais
+    const comprados = new Set(sel.filter((i) => !i.devolucao).map((i) => i.produtoId));
+    const faltando = itens.filter((i) => i.devolucao && comprados.has(i.produtoId) && !sel.includes(i));
+    $('[data-sel-aviso]', barra).textContent = faltando.length ? `Há devolução não marcada: ${[...new Set(faltando.map(nomeItem))].join(', ')}`
+      : dados.farmacia ? '' : 'Ponte desatualizada: o cabeçalho sai só com o nome da farmácia. Atualize para a versão 2.8.';
+    btnImprimir.disabled = !sel.length;
+  };
+  const marcar = (xs, valor) => { xs.forEach((x) => { x.checked = valor; }); atualizar(); };
+
+  botao.onclick = () => {
+    const ligado = tabela.classList.toggle('selecionando');
+    barra.hidden = !ligado;
+    botao.setAttribute('aria-pressed', ligado);
+    botao.innerHTML = ligado ? `${icone('x')} Cancelar seleção` : `${icone('list-check')} Selecionar para relatório`;
+    marcar(caixas, false);
+  };
+  // A linha inteira marca; a linha da nota marca todos os produtos dela
+  tabela.addEventListener('click', (e) => {
+    const tr = e.target.closest('tbody tr');
+    if (!tr || !tabela.classList.contains('selecionando')) return;
+    const x = $('.cred-sel', tr);
+    if (e.target !== x) x.checked = !x.checked;
+    if ('nota' in x.dataset) marcar($$('[data-item]', tr.parentElement), x.checked);
+    else atualizar();
+  });
+  $$('[data-sel]', barra).forEach((b) => { b.onclick = () => marcar(caixas, b.dataset.sel === 'todas'); });
+  btnImprimir.onclick = () => imprimirRelatorioCompras(dados, marcados(), de, ate);
+}
+
+// Dados da filial em uso no cadastro do Trier (a ponte manda em farmacia)
+function cabecalhoFarmacia(f) {
+  if (!f) return `<header class="rel-farmacia"><b>${esc(NOME_FARMACIA)}</b></header>`;
+  const linha = (...partes) => { const t = partes.filter(Boolean).join(' · '); return t ? `<div>${esc(t)}</div>` : ''; };
+  return `<header class="rel-farmacia"><b>${esc(NOME_FARMACIA || f.nome)}</b>
+    ${linha(f.razaoSocial, f.cnpj && `CNPJ ${f.cnpj}`, f.inscEstadual && `IE ${f.inscEstadual}`)}
+    ${linha(...enderecoCompleto(f))}
+    ${linha(f.telefone && `Telefone ${f.telefone}`, f.email)}</header>`;
+}
+
+function imprimirRelatorioCompras({ farmacia, cliente: c, itens }, sel, de, ate) {
+  const ordem = [...sel].sort((a, b) => `${a.data}${a.hora}`.localeCompare(`${b.data}${b.hora}`)); // da mais antiga para a mais nova
+  const corpo = `<div class="rel-cliente">
+      <div><b>Cliente:</b> ${esc(c.nome)}</div>
+      ${c.cpf ? `<div><b>CPF/CNPJ:</b> ${esc(c.cpf)}</div>` : ''}
+      <div><b>Período:</b> ${fmtData(de)} a ${fmtData(ate)}</div></div>
+    <table class="rel-compras">
+      <thead><tr><th>Data</th><th>Venda nº</th><th>Produto</th><th>Pagamento</th><th class="num">Qtd.</th><th class="num">Valor</th></tr></thead>
+      <tbody>${ordem.map((i) => `<tr><td>${fmtData(i.data)}</td><td>${i.nota}</td><td>${esc(nomeItem(i))}</td>
+        <td>${i.devolucao ? 'Devolução' : esc(formasTxt(i.formas))}</td>
+        <td class="num">${qtdTxt(i.devolucao ? -i.quantidade : i.quantidade)}</td><td class="num">${moeda(valorItem(i))}</td></tr>`).join('')}
+        <tr class="rel-total"><td colspan="5">Total</td><td class="num">${moeda(soma(ordem, valorItem))}</td></tr></tbody>
+    </table>
+    <p class="rel-nota">${sel.length < itens.length ? 'Este relatório contém somente os itens selecionados do período. ' : ''}Documento sem valor fiscal.</p>`;
+  const emitido = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  imprimirFolha('Relatório de compras', '', corpo, `<div class="rel-assinatura"><div>Emitido em ${esc(emitido)}</div>
+    <div class="rel-linha">${esc(NOME_FARMACIA || farmacia?.nome || '')}<br>Carimbo e assinatura</div></div>`, cabecalhoFarmacia(farmacia));
 }
 
 // ---------- Produtos das notas (relatório Data | Produto | Qtd. | Valor total) ----------
