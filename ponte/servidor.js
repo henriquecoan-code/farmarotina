@@ -7,7 +7,7 @@ import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
 import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '2.7';
+const VERSAO = '2.8';
 const cfg = lerConfig();
 // PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
 const TESTE = process.env.PONTE_TESTE === '1';

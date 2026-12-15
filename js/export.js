@@ -27,9 +27,11 @@ export function exportarCSV(schema, docs, periodo = '') {
 // o campo "Conferido por / Data". O cabeçalho e o rodapé do navegador (título do site, endereço)
 // são suprimidos pelo @page do styles.css.
 // assinatura: HTML no lugar do "Conferido por / Data" (ex.: declaração de aplicação)
-export function imprimirFolha(titulo, descricao, corpo, assinatura = '') {
+// cabecalho: HTML opcional acima do título (ex.: os dados da farmácia nos relatórios para o cliente)
+export function imprimirFolha(titulo, descricao, corpo, assinatura = '', cabecalho = '') {
   const area = html(`<div class="area-impressao folha">
     <div class="impressao-conteudo">
+      ${cabecalho}
       <h1>${esc(titulo)}</h1>
       ${descricao ? `<p class="impressao-desc">${esc(descricao)}</p>` : ''}
       ${corpo}

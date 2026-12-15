@@ -61,6 +61,29 @@
 .tabela-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 /* Crediário: relatório "Produtos das notas" (cabeçalho de cada saldo devedor) */
 .cred-historico tr.cred-grupo td { background: var(--superficie-2); font-size: 13px; }
+/* seleção das compras para o relatório do cliente */
+.cred-sel { display: none; width: 18px; height: 18px; margin: 0 10px 0 0; vertical-align: middle; accent-color: var(--pri); }
+.cred-historico.selecionando .cred-sel { display: inline-block; }
+.cred-historico.selecionando tbody tr { cursor: pointer; }
+.cred-barra-sel {
+  position: sticky; bottom: 10px; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border: 1px solid var(--borda-forte); border-radius: 12px; background: var(--superficie); box-shadow: 0 6px 20px rgba(0, 0, 0, .15);
+}
+.cred-barra-sel[hidden] { display: none; }
+.cred-barra-sel small { display: block; }
+.cred-barra-sel .botoes { display: flex; gap: 6px; flex-wrap: wrap; }
+@media print {
+  .rel-farmacia { text-align: center; padding-bottom: 8px; margin-bottom: 12px; border-bottom: 2px solid #000; line-height: 1.5; }
+  .rel-farmacia b { font-size: 18px; }
+  .area-impressao .rel-farmacia + h1 { text-align: center; justify-content: center; margin: 0 0 10px; }
+  .rel-cliente { font-size: 12px; line-height: 1.6; }
+  .area-impressao .rel-compras .num { text-align: right; white-space: nowrap; }
+  .area-impressao .rel-compras tr { break-inside: avoid; }
+  .area-impressao .rel-total td { font-weight: 700; background: #eee; }
+  .rel-nota { color: #333; font-size: 10px; }
+  .rel-assinatura { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 60px; break-inside: avoid; }
+  .rel-linha { width: 260px; border-top: 1px solid #000; padding-top: 4px; text-align: center; }
+}
 /* compacta: uma linha por item, com o número da nota ao lado da data */
 .cred-produtos-tabela { font-size: 13px; }
 .cred-produtos-tabela th, .cred-produtos-tabela td { padding: 4px 10px; vertical-align: middle; line-height: 1.3; }
