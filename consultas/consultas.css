@@ -17,8 +17,10 @@
 
 /* ---------- crediário (consulta ao Trier pela ponte) ---------- */
 .crediario { display: flex; flex-direction: column; gap: 14px; }
-.cred-abas { max-width: 560px; }
+.cred-abas { max-width: 680px; }
 .cred-abas span { display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* celular: as 4 abas em duas linhas */
+@media (max-width: 520px) { .cred-abas label { flex: 1 0 50%; } }
 .cred-corpo { display: flex; flex-direction: column; gap: 14px; }
 .cred-cliente { display: flex; flex-direction: column; gap: 12px; }
 .cred-cliente-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
@@ -58,6 +60,7 @@
 .mini-tabela td.negativo, .metrica-valor.negativo { color: var(--perigo); }
 .tabela-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 /* Crediário: relatório "Produtos das notas" (cabeçalho de cada saldo devedor) */
+.cred-historico tr.cred-grupo td { background: var(--superficie-2); font-size: 13px; }
 /* compacta: uma linha por item, com o número da nota ao lado da data */
 .cred-produtos-tabela { font-size: 13px; }
 .cred-produtos-tabela th, .cred-produtos-tabela td { padding: 4px 10px; vertical-align: middle; line-height: 1.3; }

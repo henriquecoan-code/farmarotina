@@ -48,6 +48,25 @@ export function demoCrediario(caminho) {
     return CLIENTES.filter((c) => c.nome.includes(termo) || String(c.id) === termo || c.cpf.replace(/\D/g, '').startsWith(termo.replace(/\D/g, '') || 'x'))
       .map(resumo).sort((a, b) => (b.parcelas > 0) - (a.parcelas > 0) || a.nome.localeCompare(b.nome));
   }
+  if (p0 === 'clientes' && p2 === 'compras') {
+    const c = CLIENTES.find((x) => x.id === Number(p1));
+    if (!c) throw new Error('Cliente não encontrado.');
+    const de = url.searchParams.get('de'), ate = url.searchParams.get('ate');
+    // Fictício: [dias atrás, nota, formas, devolução, itens]; o cliente 990 não tem compras
+    const COMPRAS = [
+      [4, 4420, [4], false, [[25352, 'LOSARTANA POT 50MG 30CP REV', 2, 13.36], [40100, 'DIPIRONA 500MG/ML GTS 20ML', 1, 5.59]]],
+      [30, 4290, [1], true, [[40200, 'PROTETOR SOLAR FPS50 120ML', 1, 64.9]]],
+      [33, 4281, [1], false, [[40200, 'PROTETOR SOLAR FPS50 120ML', 1, 64.9]]],
+      [70, 4102, [1, 4], false, [[12001, 'COZAAR 50MG 30CP REV', 1, 98.4], [40101, 'DIPIRONA 1G 10CP', 2, 16.84]]],
+      [150, 3720, [4], false, [[25352, 'LOSARTANA POT 50MG 30CP REV', 3, 20.04]]],
+    ];
+    return {
+      cliente: { id: c.id, nome: c.nome, cpf: c.cpf, telefone: c.telefone, bloqueado: !!c.bloqueado, ativo: true },
+      itens: (c.id === 990 ? [] : COMPRAS).filter(([d]) => dia(d) >= de && dia(d) <= ate)
+        .flatMap(([d, nota, formas, devolucao, itens]) => itens.map(([produtoId, produto, quantidade, total]) => (
+          { filial: 3, nota, data: dia(d), hora: '10:32:00', devolucao, formas, produtoId, produto, quantidade, total }))),
+    };
+  }
   if (p0 === 'clientes' && p2 === 'itens') {
     const c = CLIENTES.find((x) => x.id === Number(p1));
     const notas = new Set((url.searchParams.get('notas') || '').split(',').map(Number));

@@ -240,6 +240,35 @@ export async function cadastroCliente(pool, { rede }, id) {
   return c;
 }
 
+// Histórico de compras do cliente (aba Histórico do Crediário): todas as compras do período, à vista e no crediário,
+// um item por linha, da mais recente para a mais antiga. Entra qualquer filial, porque as antigas (1 e 2) são a mesma
+// farmácia com outro CNPJ. Devoluções (tip_venda 'D') vêm marcadas, para a tela descontar; vendas excluídas ficam fora.
+// Conferido em 90 dias: a soma de VALOR_ITEM bate com o tot_nota em todas as notas de clientes.
+// formas = códigos de cadvlrfp.cod_formapag (1 = à vista, 4 = crediário).
+export async function comprasCliente(pool, { rede }, id, de, ate) {
+  const { rows: [cli] } = await pool.query(`
+    SELECT cl.cod_cliente AS id, cl.nom_cliente AS nome, cl.num_cnpj AS cpf, ${telefone} AS telefone,
+           cl.flg_bloqueado = 'S' AS bloqueado, coalesce(cl.flg_ativo, 'A') <> 'I' AS ativo
+      FROM cadclien cl WHERE cl.cod_rede = $1 AND cl.cod_cliente = $2`, [rede, id]);
+  if (!cli) return null;
+  const { rows: itens } = await pool.query(`
+    SELECT cv.cod_filial AS filial, cv.num_nota AS nota, cv.dat_emissao AS data, cv.hor_emissao::text AS hora,
+           cv.tip_venda = 'D' AS devolucao, f.formas,
+           i.cod_reduzido AS "produtoId", trim(p.nom_produto) AS produto, i.qtd_produto AS quantidade, ${VALOR_ITEM} AS total
+      FROM cadcvend cv
+      JOIN cadivend i ON i.cod_rede = cv.cod_rede AND i.cod_filial = cv.cod_filial AND i.num_nota = cv.num_nota
+                     AND coalesce(i.flg_excluido, 'N') <> 'S'
+      LEFT JOIN cadprodu p ON p.cod_rede = i.cod_rede AND p.cod_reduzido = i.cod_reduzido
+      LEFT JOIN LATERAL (
+        SELECT array_agg(DISTINCT v.cod_formapag::int) AS formas FROM cadvlrfp v
+         WHERE v.cod_rede = cv.cod_rede AND v.cod_filial = cv.cod_filial AND v.num_nota = cv.num_nota
+      ) f ON true
+     WHERE cv.cod_rede = $1 AND cv.cod_cliente = $2 AND cv.dat_emissao BETWEEN $3 AND $4
+       AND coalesce(cv.flg_excluido, 'N') <> 'S' AND cv.tip_venda IN ('V', 'D')
+     ORDER BY cv.dat_emissao DESC, cv.hor_emissao DESC, cv.cod_filial DESC, cv.num_nota DESC, i.num_sequencial`, [rede, id, de, ate]);
+  return { cliente: cli, itens: itens.map((i) => ({ ...i, quantidade: Number(i.quantidade), total: Number(i.total) })) };
+}
+
 export async function recebimentos(pool, { rede, filial }, de, ate) {
   const { rows } = await pool.query(`
     ${POR_RECIBO(BAIXAS('c.cod_rede = $1 AND c.cod_filial = $2 AND c.dat_receb BETWEEN $3 AND $4',

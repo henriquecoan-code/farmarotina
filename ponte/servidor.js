@@ -7,7 +7,7 @@ import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
 import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '2.6';
+const VERSAO = '2.7';
 const cfg = lerConfig();
 // PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
 const TESTE = process.env.PONTE_TESTE === '1';
@@ -126,6 +126,15 @@ async function responder(url, req) {
     if (!/^\d{1,9}$/.test(recibo)) throw new ErroHttp(400, 'Recibo inválido.');
     const r = await consultas.itensSaldo(pool, opcoes, Number(partes[1]), Number(recibo));
     if (!r) throw new ErroHttp(404, 'Saldo devedor não encontrado.');
+    return r;
+  }
+  if (partes[0] === 'clientes' && /^\d+$/.test(partes[1]) && partes[2] === 'compras') {
+    // Histórico de compras do cliente no período (ponte 2.7)
+    const de = url.searchParams.get('de') || '';
+    const ate = url.searchParams.get('ate') || '';
+    if (!DATA.test(de) || !DATA.test(ate) || ate < de) throw new ErroHttp(400, 'Datas inválidas.');
+    const r = await consultas.comprasCliente(pool, opcoes, Number(partes[1]), de, ate);
+    if (!r) throw new ErroHttp(404, 'Cliente não encontrado.');
     return r;
   }
   if (partes[0] === 'clientes' && /^\d+$/.test(partes[1]) && partes[2] === 'cadastro') {

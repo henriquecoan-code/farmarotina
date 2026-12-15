@@ -16,7 +16,7 @@ import { demoHistorico } from '../../compras/js/historico-demo.js';
 // (e o módulo em js/perm.js com grupo: 'consultas').
 export const CONSULTAS = [
   { id: 'crediario', modulo: 'crediario', href: 'crediario.html', icone: 'wallet', nome: 'Crediário',
-    desc: 'O que o cliente tem em aberto, conferência dos recebimentos e clientes em atraso.' },
+    desc: 'O que o cliente tem em aberto, histórico de compras, conferência dos recebimentos e clientes em atraso.' },
   { id: 'produtos', modulo: 'produtos', href: 'produtos.html', icone: 'pill', nome: 'Produtos',
     desc: 'Preço, custo, margem e estoque, produtos com o mesmo DCB e as compras e vendas de cada um.' },
   { id: 'orcamento', modulo: 'orcamento', href: 'orcamento.html', icone: 'file-dollar', nome: 'Orçamento',
