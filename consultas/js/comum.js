@@ -28,6 +28,9 @@ export const CONSULTAS = [
     desc: 'Receita, custo e margem mês a mês, com gráficos e os produtos mais vendidos, direto do sistema.' },
   { id: 'controlados', modulo: 'controlados', href: 'controlados.html', icone: 'clipboard-check', nome: 'Controlados',
     desc: 'Conferência dos produtos controlados (entradas, vendas com receita, perdas e saldo) e contagem do estoque por lote.' },
+  // Para o celular: não usa a ponte (a lista vem do computador pelo Firebase)
+  { id: 'contar', modulo: 'controlados', href: 'contar.html', icone: 'barcode', nome: 'Contar estoque',
+    desc: 'No celular: conta as caixas lendo o código de barras com a câmera. A contagem é aberta no computador, em Controlados.' },
   // Só administradores: o módulo 'dre' não existe em js/perm.js, então ninguém mais o recebe
   { id: 'dre', modulo: 'dre', href: 'dre.html', icone: 'report-money', nome: 'DRE',
     desc: 'Resultado do mês (vendas, CMV e despesas) e o fluxo de caixa lado a lado. Só administradores.' },

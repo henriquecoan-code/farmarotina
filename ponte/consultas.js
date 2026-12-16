@@ -751,18 +751,26 @@ export async function controlados(pool, { rede, filial }, { de, ate, classe = 0,
 }
 
 // Estoque por lote dos controlados com saldo, para a contagem física
+// codigos = códigos de barras, para contar pela câmera do celular (ponte 2.9). zerados = produtos ativos sem saldo no
+// sistema: não entram na lista, mas podem aparecer na prateleira.
 export async function controladosEstoque(pool, { rede, filial }, { classe = 0, lista = '' }) {
   const { rows } = await pool.query(`
     WITH p AS (${produtosControladosSql})
-    SELECT p.id, p.nome, p.lista, p.classe, p.dcb, p.lab, p."saldoAtual",
+    SELECT p.id, p.nome, p.lista, p.classe, p.dcb, p.lab, p.ativo, p."saldoAtual",
+           coalesce((SELECT json_agg(b.cod_barra::text) FROM cadcdbar b
+                      WHERE b.cod_rede = $1 AND b.cod_reduzido = p.id AND b.cod_barra > 0), '[]') AS codigos,
            coalesce((SELECT json_agg(json_build_object('lote', trim(el.num_lote), 'qtd', el.qtd_estoque,
                        'validade', (SELECT min(lt.dat_vencimento) FROM lote lt WHERE lt.cod_rede = el.cod_rede
                                       AND lt.cod_reduzido = el.cod_reduzido AND lt.num_lote = el.num_lote)) ORDER BY el.num_lote)
                        FROM estoque_lote el WHERE el.cod_rede = $1 AND el.cod_filial = $2 AND el.cod_reduzido = p.id
                         AND el.qtd_estoque <> 0), '[]') AS lotes
       FROM p
-     WHERE p."saldoAtual" <> 0 OR EXISTS (SELECT 1 FROM estoque_lote el WHERE el.cod_rede = $1 AND el.cod_filial = $2
+     WHERE p.ativo OR p."saldoAtual" <> 0 OR EXISTS (SELECT 1 FROM estoque_lote el WHERE el.cod_rede = $1 AND el.cod_filial = $2
                                             AND el.cod_reduzido = p.id AND el.qtd_estoque <> 0)
      ORDER BY p.nome`, [rede, filial, Number(classe) || 0, String(lista || '').toUpperCase(), 'todos']);
-  return { produtos: rows };
+  const temSaldo = (p) => p.saldoAtual !== 0 || p.lotes.length > 0;
+  return {
+    produtos: rows.filter(temSaldo),
+    zerados: rows.filter((p) => !temSaldo(p) && p.codigos.length).map(({ id, nome, lista, dcb, codigos }) => ({ id, nome, lista, dcb, codigos })),
+  };
 }

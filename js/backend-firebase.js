@@ -8,7 +8,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
-  query, where, orderBy, limit, serverTimestamp, increment,
+  query, where, orderBy, limit, serverTimestamp, increment, onSnapshot,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app = initializeApp(firebaseConfig);
@@ -89,6 +89,13 @@ export async function listar(col, { ordem = 'dataHora', desc = true, de, ate, on
     if (desc) docs.reverse();
   }
   return docs;
+}
+
+// Acompanha uma coleção ao vivo: chama cb(docs) agora e a cada mudança. Devolve a função que para de acompanhar.
+// doCache = veio da cópia local (sem internet ou antes da resposta do servidor), pode estar desatualizado.
+export function observar(col, cb, { onde, erro } = {}) {
+  const c = collection(db, col);
+  return onSnapshot(onde ? query(c, where(onde[0], '==', onde[1])) : c, (s) => cb(lerDocs(s), { doCache: s.metadata.fromCache }), (e) => { console.error(e); erro?.(e); });
 }
 
 export async function obter(col, id) {
