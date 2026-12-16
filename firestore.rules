@@ -261,7 +261,13 @@ service cloud.firestore {
     }
     function contagemValida() {
       let d = request.resource.data;
-      return d.keys().hasOnly(carimboCampos().concat(['data', 'classe', 'lista', 'itens', 'lotes', 'contados', 'comDiferenca']))
+      return d.keys().hasOnly(carimboCampos().concat(['data', 'classe', 'lista', 'itens', 'lotes', 'contados', 'comDiferenca',
+                'status', 'valores', 'base', 'extras', 'sistema', 'finalizadaEm']))
+          && d.get('status', 'finalizada') in ['andamento', 'finalizada']
+          && d.get('valores', {}) is map && d.get('valores', {}).size() <= 5000
+          && d.get('base', {}) is map && d.get('base', {}).size() <= 5000
+          && d.get('sistema', {}) is map && d.get('sistema', {}).size() <= 5000
+          && d.get('extras', []) is list && d.get('extras', []).size() <= 2000
           && d.data is string && d.data.size() == 10
           && d.itens is list && d.itens.size() <= 5000
           && d.lotes is int && d.contados is int && d.comDiferenca is int;
@@ -277,6 +283,40 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
+<<<<<<< Updated upstream
+=======
+    // ---------- Contagem do estoque pelo celular (consultas/contar.html) ----------
+    // O computador abre a contagem e manda a lista (partes: produto, códigos de barras e lotes, sem quantidades).
+    // Cada aparelho grava só o próprio documento de leituras, e só enquanto a contagem está aberta.
+    match /contagem_sessoes/{id} {
+      allow read: if pode('controlados');
+      allow create, update: if pode('controlados') && carimboControlados()
+          && request.resource.data.keys().hasOnly(carimboCampos().concat(['data', 'chave', 'tipo', 'status', 'nPartes', 'nProdutos', 'titulo']))
+          && request.resource.data.status in ['aberta', 'encerrada']
+          && request.resource.data.tipo == 'controlados'
+          && request.resource.data.titulo is string && request.resource.data.titulo.size() <= 200;
+      allow delete: if admin();
+      match /partes/{n} {
+        allow read: if pode('controlados');
+        // atualizada quando a contagem continua em outro dia (produtos e lotes novos)
+        allow create, update: if pode('controlados') && carimboControlados()
+            && request.resource.data.keys().hasOnly(carimboCampos().concat(['n', 'produtos']))
+            && request.resource.data.produtos is list && request.resource.data.produtos.size() <= 500;
+        allow delete: if admin();
+      }
+      match /leituras/{aid} {
+        allow read: if pode('controlados');
+        allow create, update: if pode('controlados') && carimboControlados()
+            && (resource == null || resource.data.criadoPor == request.auth.uid)
+            && get(/databases/$(database)/documents/contagem_sessoes/$(id)).data.status == 'aberta'
+            && request.resource.data.keys().hasOnly(carimboCampos().concat(['aparelho', 'valores']))
+            && request.resource.data.aparelho is string && request.resource.data.aparelho.size() <= 20
+            && request.resource.data.valores is map && request.resource.data.valores.size() <= 5000;
+        allow delete: if admin();
+      }
+    }
+
+>>>>>>> Stashed changes
     // ---------- Histórico de vendas (compras/historico.html) ----------
     // Um documento por mês (id = AAAA-MM). Reimportar o mês substitui; apagar só o admin.
     match /vendas_mensais/{mes} {

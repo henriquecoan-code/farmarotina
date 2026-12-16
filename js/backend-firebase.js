@@ -91,6 +91,22 @@ export async function listar(col, { ordem = 'dataHora', desc = true, de, ate, on
   return docs;
 }
 
+<<<<<<< Updated upstream
+=======
+// Acompanha uma coleção ao vivo: chama cb(docs) agora e a cada mudança. Devolve a função que para de acompanhar.
+// doCache = veio da cópia local (sem internet ou antes da resposta do servidor), pode estar desatualizado.
+export function observar(col, cb, { onde, erro } = {}) {
+  const c = collection(db, col);
+  let antes; // avisa também quando o servidor confirma que a cópia local estava certa
+  return onSnapshot(onde ? query(c, where(onde[0], '==', onde[1])) : c, { includeMetadataChanges: true }, (s) => {
+    const doCache = s.metadata.fromCache;
+    if (antes === doCache && !s.docChanges().length) return;
+    antes = doCache;
+    cb(lerDocs(s), { doCache });
+  }, (e) => { console.error(e); erro?.(e); });
+}
+
+>>>>>>> Stashed changes
 export async function obter(col, id) {
   const s = await getDoc(doc(db, col, id));
   return s.exists() ? { id: s.id, ...s.data() } : null;
