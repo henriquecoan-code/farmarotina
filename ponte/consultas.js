@@ -774,3 +774,28 @@ export async function controladosEstoque(pool, { rede, filial }, { classe = 0, l
     zerados: rows.filter((p) => !temSaldo(p) && p.codigos.length).map(({ id, nome, lista, dcb, codigos }) => ({ id, nome, lista, dcb, codigos })),
   };
 }
+
+// ---------- Contagem geral do estoque (ponte 3.0) ----------
+// Todos os produtos que não entram nos Controlados. Sem lotes: fora dos controlados o estoque_lote não acompanha o saldo.
+// Mesmo formato do controladosEstoque. zerados = ativos sem saldo com entrada ou saída nos últimos 2 anos (o cadastro tem
+// milhares de itens parados há anos, que só pesariam no celular).
+export async function contagemEstoque(pool, { rede, filial }, grupo = 0) {
+  const { rows } = await pool.query(`
+    SELECT p.cod_reduzido AS id, trim(p.nom_produto) AS nome, trim(l.nom_laborat) AS lab, coalesce(e.qtd_estoque, 0) AS "saldoAtual",
+           coalesce(b.codigos, '[]') AS codigos
+      FROM cadprodu p
+      LEFT JOIN cadestoq e ON e.cod_rede = p.cod_rede AND e.cod_filial = $2 AND e.cod_reduzido = p.cod_reduzido
+      LEFT JOIN cadlabor l ON l.cod_rede = p.cod_rede AND l.cod_laborat = p.cod_laborat
+      LEFT JOIN (SELECT cod_reduzido, json_agg(cod_barra::text) AS codigos FROM cadcdbar
+                  WHERE cod_rede = $1 AND cod_barra > 0 GROUP BY cod_reduzido) b ON b.cod_reduzido = p.cod_reduzido
+     WHERE p.cod_rede = $1 AND p.flg_excluido IS NULL
+       AND (${classeSql} IS NULL OR coalesce(p.flg_naoincid, 'N') = 'S')
+       AND ($3::int = 0 OR p.cod_grupo = $3::int)
+       AND (coalesce(e.qtd_estoque, 0) <> 0
+            OR (p.flg_ativo = 'A' AND greatest(e.dat_ultsai, e.dat_ultent) >= current_date - 730))
+     ORDER BY p.nom_produto`, [rede, filial, grupo]);
+  return {
+    produtos: rows.filter((p) => p.saldoAtual !== 0).map((p) => ({ ...p, lotes: [] })),
+    zerados: rows.filter((p) => p.saldoAtual === 0 && p.codigos.length),
+  };
+}

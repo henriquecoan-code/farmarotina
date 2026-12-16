@@ -9,6 +9,7 @@ import { demoProdutos } from './produtos-demo.js';
 import { demoOrcamento } from './orcamento-demo.js';
 import { demoDre } from './dre-demo.js';
 import { demoControlados } from './controlados-demo.js';
+import { demoContagem } from './contagem-demo.js';
 import { demoPedido } from '../../compras/js/pedido-demo.js';
 import { demoHistorico } from '../../compras/js/historico-demo.js';
 
@@ -28,9 +29,11 @@ export const CONSULTAS = [
     desc: 'Receita, custo e margem mês a mês, com gráficos e os produtos mais vendidos, direto do sistema.' },
   { id: 'controlados', modulo: 'controlados', href: 'controlados.html', icone: 'clipboard-check', nome: 'Controlados',
     desc: 'Conferência dos produtos controlados (entradas, vendas com receita, perdas e saldo) e contagem do estoque por lote.' },
+  { id: 'contagem', modulo: 'contagem', href: 'contagem.html', icone: 'packages', nome: 'Contagem geral',
+    desc: 'Contagem do estoque dos outros produtos (menos os controlados), por grupo, digitando ou pela câmera do celular.' },
   // Para o celular: não usa a ponte (a lista vem do computador pelo Firebase)
-  { id: 'contar', modulo: 'controlados', href: 'contar.html', icone: 'barcode', nome: 'Contar estoque',
-    desc: 'No celular: conta as caixas lendo o código de barras com a câmera. A contagem é aberta no computador, em Controlados.' },
+  { id: 'contar', modulo: ['controlados', 'contagem'], href: 'contar.html', icone: 'barcode', nome: 'Contar estoque',
+    desc: 'No celular: conta as caixas lendo o código de barras com a câmera. A contagem é aberta no computador, em Controlados ou na Contagem geral.' },
   // Só administradores: o módulo 'dre' não existe em js/perm.js, então ninguém mais o recebe
   { id: 'dre', modulo: 'dre', href: 'dre.html', icone: 'report-money', nome: 'DRE',
     desc: 'Resultado do mês (vendas, CMV e despesas) e o fluxo de caixa lado a lado. Só administradores.' },
@@ -48,7 +51,7 @@ export function iniciar({ atual, modulos, titulo, montar }) {
 export class PonteDesligada extends Error {}
 
 // Dados fictícios no modo demonstração, para testar sem a ponte
-const DEMOS = { crediario: demoCrediario, produtos: demoProdutos, orcamento: demoOrcamento, dre: demoDre, pedido: demoPedido, historico: demoHistorico, controlados: demoControlados };
+const DEMOS = { crediario: demoCrediario, produtos: demoProdutos, orcamento: demoOrcamento, dre: demoDre, pedido: demoPedido, historico: demoHistorico, controlados: demoControlados, contagem: demoContagem };
 
 export async function api(caminho, demo) {
   if (DEMO) {

@@ -286,30 +286,54 @@ service cloud.firestore {
     // ---------- Contagem do estoque pelo celular (consultas/contar.html) ----------
     // O computador abre a contagem e manda a lista (partes: produto, códigos de barras e lotes, sem quantidades).
     // Cada aparelho grava só o próprio documento de leituras, e só enquanto a contagem está aberta.
+    // tipo 'controlados' (módulo controlados) ou 'geral' (módulo contagem).
+    function podeContar() { return ativo() && (perfil().papel == 'admin' || perfil().modulos.hasAny(['controlados', 'contagem'])); }
+    function podeTipo(tipo) { return (tipo == 'controlados' && pode('controlados')) || (tipo == 'geral' && pode('contagem')); }
     match /contagem_sessoes/{id} {
-      allow read: if pode('controlados');
-      allow create, update: if pode('controlados') && carimboControlados()
+      allow read: if podeContar();
+      allow create, update: if podeTipo(request.resource.data.tipo) && carimboControlados()
+          && (resource == null || resource.data.tipo == request.resource.data.tipo)
           && request.resource.data.keys().hasOnly(carimboCampos().concat(['data', 'chave', 'tipo', 'status', 'nPartes', 'nProdutos', 'titulo']))
           && request.resource.data.status in ['aberta', 'encerrada']
-          && request.resource.data.tipo == 'controlados'
           && request.resource.data.titulo is string && request.resource.data.titulo.size() <= 200;
       allow delete: if admin();
       match /partes/{n} {
-        allow read: if pode('controlados');
+        allow read: if podeContar();
         // atualizada quando a contagem continua em outro dia (produtos e lotes novos)
-        allow create, update: if pode('controlados') && carimboControlados()
+        allow create, update: if podeContar() && carimboControlados()
             && request.resource.data.keys().hasOnly(carimboCampos().concat(['n', 'produtos']))
             && request.resource.data.produtos is list && request.resource.data.produtos.size() <= 500;
         allow delete: if admin();
       }
       match /leituras/{aid} {
-        allow read: if pode('controlados');
-        allow create, update: if pode('controlados') && carimboControlados()
+        allow read: if podeContar();
+        allow create, update: if podeTipo(get(/databases/$(database)/documents/contagem_sessoes/$(id)).data.tipo) && carimboControlados()
             && (resource == null || resource.data.criadoPor == request.auth.uid)
             && get(/databases/$(database)/documents/contagem_sessoes/$(id)).data.status == 'aberta'
             && request.resource.data.keys().hasOnly(carimboCampos().concat(['aparelho', 'valores']))
             && request.resource.data.aparelho is string && request.resource.data.aparelho.size() <= 20
             && request.resource.data.valores is map && request.resource.data.valores.size() <= 5000;
+        allow delete: if admin();
+      }
+    }
+
+    // ---------- Contagem geral do estoque (consultas/contagem.html) ----------
+    // Os números vão num texto (JSON) por causa do limite de índices; o retrato ao finalizar fica em partes/itens.
+    match /contagens_gerais/{id} {
+      allow read: if pode('contagem');
+      allow create, update: if pode('contagem') && carimboControlados()
+          && request.resource.data.keys().hasOnly(carimboCampos().concat(['data', 'classe', 'lista', 'lotes', 'contados', 'comDiferenca',
+                'status', 'numeros', 'finalizadaEm']))
+          && request.resource.data.status in ['andamento', 'finalizada']
+          && request.resource.data.data is string && request.resource.data.data.size() == 10
+          && request.resource.data.numeros is string && request.resource.data.numeros.size() <= 900000
+          && request.resource.data.lotes is int && request.resource.data.contados is int && request.resource.data.comDiferenca is int;
+      allow delete: if admin();
+      match /partes/{n} {
+        allow read: if pode('contagem');
+        allow create, update: if pode('contagem') && carimboControlados() && n == 'itens'
+            && request.resource.data.keys().hasOnly(carimboCampos().concat(['itens']))
+            && request.resource.data.itens is string && request.resource.data.itens.size() <= 900000;
         allow delete: if admin();
       }
     }

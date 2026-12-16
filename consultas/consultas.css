@@ -365,6 +365,9 @@ small.ctrl-junto { color: var(--info) !important; }
 .ctrl-andamento button.linha { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border-width: 1px 0 0; cursor: pointer; }
 .ctrl-andamento .linha-titulo, .ctrl-andamento .linha-sub { display: block; }
 .ctrl-historico tr[data-id] { cursor: pointer; }
+.ctrl-mais { text-align: center; padding: 10px 0 0; }
+.ctrl-mais:empty { display: none; }
+.ctrl-filtros-tela select { flex: 0 1 200px; }
 .ctrl-continuar { color: var(--pri); white-space: nowrap; }
 .mini-tabela td small.ctrl-bipado { color: var(--pri); white-space: nowrap; }
 /* ---------- contar estoque pela câmera (celular) ---------- */
@@ -399,7 +402,7 @@ small.ctrl-junto { color: var(--info) !important; }
 .ctrl-dif { color: var(--perigo) !important; font-weight: 600; }
 .so-impressao { display: none; }
 @media print {
-  .ctrl-abas, .ctrl-filtros, .ctrl-filtros-tela, .ctrl-botoes, .ctrl-produto-acoes .btn { display: none !important; }
+  .ctrl-mais, .ctrl-andamento, .ctrl-abas, .ctrl-filtros, .ctrl-filtros-tela, .ctrl-botoes, .ctrl-produto-acoes .btn { display: none !important; }
   .so-impressao { display: flex; flex-direction: column; margin-bottom: 6px; }
   .ctrl-produto { break-inside: avoid; padding: 6px 0; border: 0; border-bottom: 1px solid #999; border-radius: 0; }
   .ctrl-tabela, .ctrl-contagem { font-size: 9.5px; }
@@ -409,7 +412,7 @@ small.ctrl-junto { color: var(--info) !important; }
   .ctrl-contado { border: 0; width: 50px; padding: 0; }
   body.ctrl-folha .ctrl-contado { visibility: hidden; }
   body.ctrl-folha [data-dif] { color: transparent !important; }
-  body.ctrl-folha .ctrl-contagem td:nth-child(5), body.ctrl-folha .ctrl-contagem td:nth-child(6) { border-bottom: 1px solid #999; }
+  body.ctrl-folha .ctrl-contagem td { border-bottom: 1px solid #999; }
 }
 .ctrl-listas { grid-column: 1 / -1 !important; }
 .ctrl-listas .chips { align-items: center; }

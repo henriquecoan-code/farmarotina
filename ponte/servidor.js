@@ -7,7 +7,7 @@ import { lerConfig, criarPool, CAMINHO_CONFIG } from './banco.js';
 import * as consultas from './consultas.js';
 import { verificarAtualizacao, jaPassouUmDia, marcarVerificacao } from './atualizar.js';
 
-const VERSAO = '2.9';
+const VERSAO = '3.0';
 const cfg = lerConfig();
 // PONTE_TESTE=1: teste da atualização automática (abre numa porta qualquer, avisa que abriu e fecha)
 const TESTE = process.env.PONTE_TESTE === '1';
@@ -93,8 +93,8 @@ async function responder(url, req) {
     return { ok: true, versao: VERSAO, filial: opcoes.filial, banco };
   }
   // Permissão exigida por cada rota (módulo do FarmaRotina)
-  const ROTAS = { clientes: 'crediario', recebimentos: 'crediario', atrasados: 'crediario', produtos: 'produtos', orcamento: 'orcamento', dre: 'dre', compras: 'pedido', vendas: 'historico', controlados: 'controlados' };
-  const NOMES = { crediario: 'o Crediário', produtos: 'a consulta de Produtos', orcamento: 'o Orçamento', dre: 'o DRE', pedido: 'o Pedido de compras', historico: 'o Histórico de vendas', controlados: 'os Controlados' };
+  const ROTAS = { clientes: 'crediario', recebimentos: 'crediario', atrasados: 'crediario', produtos: 'produtos', orcamento: 'orcamento', dre: 'dre', compras: 'pedido', vendas: 'historico', controlados: 'controlados', contagem: 'contagem' };
+  const NOMES = { crediario: 'o Crediário', produtos: 'a consulta de Produtos', orcamento: 'o Orçamento', dre: 'o DRE', pedido: 'o Pedido de compras', historico: 'o Histórico de vendas', controlados: 'os Controlados', contagem: 'a Contagem geral' };
   // O módulo 'dre' não existe em js/perm.js (ninguém o recebe): na prática só o administrador passa
   const modulo = ROTAS[partes[0]];
   if (!modulo) throw new ErroHttp(404, 'Endereço não encontrado.');
@@ -163,6 +163,11 @@ async function responder(url, req) {
   }
   if (partes[0] === 'controlados' && partes[1] === 'estoque') {
     return consultas.controladosEstoque(pool, opcoes, filtrosControlados(url));
+  }
+  if (partes[0] === 'contagem' && partes[1] === 'estoque') {
+    const grupo = url.searchParams.get('grupo') || '0';
+    if (!/^\d{1,9}$/.test(grupo)) throw new ErroHttp(400, 'Grupo inválido.');
+    return consultas.contagemEstoque(pool, opcoes, Number(grupo));
   }
   if (partes[0] === 'controlados' && !partes[1]) {
     const de = url.searchParams.get('de') || hojeLocal();
