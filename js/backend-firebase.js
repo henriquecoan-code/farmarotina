@@ -95,7 +95,13 @@ export async function listar(col, { ordem = 'dataHora', desc = true, de, ate, on
 // doCache = veio da cópia local (sem internet ou antes da resposta do servidor), pode estar desatualizado.
 export function observar(col, cb, { onde, erro } = {}) {
   const c = collection(db, col);
-  return onSnapshot(onde ? query(c, where(onde[0], '==', onde[1])) : c, (s) => cb(lerDocs(s), { doCache: s.metadata.fromCache }), (e) => { console.error(e); erro?.(e); });
+  let antes; // avisa também quando o servidor confirma que a cópia local estava certa
+  return onSnapshot(onde ? query(c, where(onde[0], '==', onde[1])) : c, { includeMetadataChanges: true }, (s) => {
+    const doCache = s.metadata.fromCache;
+    if (antes === doCache && !s.docChanges().length) return;
+    antes = doCache;
+    cb(lerDocs(s), { doCache });
+  }, (e) => { console.error(e); erro?.(e); });
 }
 
 export async function obter(col, id) {

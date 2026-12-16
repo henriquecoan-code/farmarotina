@@ -13,6 +13,30 @@ import { iniciar } from './comum.js';
 const COL = 'contagem_sessoes';
 const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 const SAIU_DA_MIRA = 1200; // ms sem ver o código para a próxima leitura do mesmo produto valer como outra caixa
+
+// ---------- leitores de código de barras ----------
+// O Chrome do Android traz o BarcodeDetector; onde ele não existe ou não lê EAN, entra a biblioteca ZXing (mesma interface).
+async function leitorDoCelular() {
+  try {
+    const suportados = await window.BarcodeDetector.getSupportedFormats();
+    if (!suportados.includes('ean_13')) return null;
+    return new window.BarcodeDetector({ formats: FORMATOS.filter((x) => suportados.includes(x)) });
+  } catch { return null; }
+}
+let carregando = null;
+async function leitorReserva() {
+  carregando ||= new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js';
+    s.integrity = 'sha384-SC+eeXw6D/wcY+7WXZ/FOrAewXC8KjstorLGl/wE/i/pnh5n3WzfaIuDyOHylAof';
+    s.crossOrigin = 'anonymous';
+    s.onload = ok;
+    s.onerror = () => falha(new Error('Não baixou a biblioteca do leitor.'));
+    document.head.append(s);
+  });
+  try { await carregando; } catch (e) { carregando = null; throw e; }
+  return new window.BarcodeDetectionAPI.BarcodeDetector({ formats: FORMATOS });
+}
 const semZeros = (c) => String(c).replace(/^0+/, '');
 
 const aparelho = (() => {
@@ -39,10 +63,10 @@ function telaLista(main) {
     alvo.innerHTML = lista.length
       ? `<div class="lista">${lista.map((s) => `<a class="linha" href="#sessao=${encodeURIComponent(s.id)}">
           <div class="linha-texto"><div class="linha-titulo">${esc(s.titulo)}</div>
-          <div class="linha-sub">${fmtData(s.data)} · ${fmtNum(s.nProdutos, 0)} produtos · aberta por ${esc(s.criadoPorNome || '')}</div></div>
+          <div class="linha-sub">começou em ${fmtData(s.data)} · ${fmtNum(s.nProdutos, 0)} produtos · aberta por ${esc(s.criadoPorNome || '')}</div></div>
           ${icone('chevron-right')}</a>`).join('')}</div>`
       : `<div class="vazio cartao">${icone('device-desktop')} Nenhuma contagem aberta.<br>No computador da farmácia, abra <b>Controlados → Contagem do estoque</b>,
-          clique em <b>Gerar</b> e depois em <b>Contar pelo celular</b>.</div>`;
+          comece ou continue uma contagem e clique em <b>Contar pelo celular</b>.</div>`;
   }, { onde: ['status', 'aberta'], erro: (e) => { alvo.innerHTML = `<div class="alerta perigo">${esc(mensagemErro(e))}</div>`; } });
 }
 
@@ -55,10 +79,10 @@ async function telaContar(main, id) {
   const [sessao, partes, salvo] = await Promise.all([
     db.obter(COL, id), db.listar(`${COL}/${id}/partes`, { ordem: 'n', desc: false }), db.obter(colLeituras, docId)]);
   if (!sessao || sessao.status !== 'aberta') {
-    main.innerHTML = `<div class="pagina"><div class="alerta atencao">${icone('lock')}<span>Essa contagem não está mais aberta.</span></div><a class="btn" href="#">Ver as abertas</a></div>`;
+    main.innerHTML = `<div class="pagina"><div class="alerta atencao">${icone('lock')}<span>Essa contagem não está aberta para o celular. No computador, abra a contagem e clique em <b>Contar pelo celular</b>.</span></div><a class="btn" href="#">Ver as abertas</a></div>`;
     return;
   }
-  const produtos = partes.flatMap((p) => p.produtos).map((p) => ({ ...p, l: p.l.map((x) => [x.lote, x.validade]) }));
+  const produtos = partes.filter((p) => p.n < sessao.nPartes).flatMap((p) => p.produtos).map((p) => ({ ...p, l: p.l.map((x) => [x.lote, x.validade]) }));
   if (partes.length < sessao.nPartes) throw new Error('A lista de produtos veio incompleta. Confira a internet e abra de novo.');
   const porId = new Map(produtos.map((p) => [p.i, p]));
   const porCodigo = new Map();
@@ -80,6 +104,7 @@ async function telaContar(main, id) {
       <button type="button" class="btn pri contar-ligar" data-ligar>${icone('camera')} Ligar a câmera</button>
       <button type="button" class="btn icone contar-luz" data-luz hidden aria-label="Lanterna">${icone('bulb')}</button>
     </div>
+    <div class="alerta perigo contar-problema" data-problema hidden></div>
     <section class="cartao contar-ultima" data-ultima></section>
     <div class="contar-acoes">
       <button type="button" class="btn" data-desfazer>${icone('arrow-back-up')} Desfazer</button>
@@ -292,55 +317,101 @@ async function telaContar(main, id) {
     contarProduto(p);
   }
 
+  // O motivo fica na tela até a próxima tentativa (um aviso que some não ajuda quem está com a câmera parada)
+  function problema(texto, detalhe = '') {
+    const el = $('[data-problema]', main);
+    el.hidden = !texto;
+    el.innerHTML = texto ? `${icone('alert-triangle')}<span>${esc(texto)}${detalhe ? `<br><small>${esc(detalhe)}</small>` : ''}</span>` : '';
+  }
+
+  async function abrirCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(''), { name: 'SemCamera' });
+    const tentativas = [{ facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, { facingMode: 'environment' }, true];
+    for (const [k, v] of tentativas.entries()) {
+      try { return await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); } catch (e) {
+        if (['NotAllowedError', 'SecurityError', 'NotFoundError'].includes(e.name) || k === tentativas.length - 1) throw e;
+      }
+    }
+    return null;
+  }
+
   async function ligar() {
     const botao = $('[data-ligar]', main);
-    if (!('BarcodeDetector' in window)) {
-      avisar('Este navegador não lê código de barras. Abra no Chrome do Android ou use "Sem código".', false);
-      return;
-    }
-    botao.disabled = true;
+    const rotulo = (t) => { botao.innerHTML = `${icone(t ? 'loader-2 girar' : 'camera')} ${t || 'Ligar a câmera'}`; botao.disabled = !!t; };
+    problema('');
+    rotulo('Abrindo… permita o uso da câmera');
+    try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { /* sem som, só vibra */ }
     try {
-      audio ||= new (window.AudioContext || window.webkitAudioContext)();
-      audio.resume?.();
-      const suportados = await window.BarcodeDetector.getSupportedFormats();
-      const detector = new window.BarcodeDetector({ formats: FORMATOS.filter((x) => suportados.includes(x)) });
-      const novo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const novo = await abrirCamera();
       if (!vivo) { novo.getTracks().forEach((t) => t.stop()); return; }
       fluxo = novo;
+      video.muted = true;
       video.srcObject = fluxo;
       await video.play();
-      botao.hidden = true;
-      const trilha = fluxo.getVideoTracks()[0];
-      const luz = $('[data-luz]', main);
-      if (trilha.getCapabilities?.().torch) {
-        let acesa = false;
-        luz.hidden = false;
-        luz.onclick = () => { acesa = !acesa; trilha.applyConstraints({ advanced: [{ torch: acesa }] }).catch(() => {}); luz.classList.toggle('pri', acesa); };
-      }
-      // Câmera tomada por outro app ou tela bloqueada: volta o botão
-      const meu = fluxo;
-      trilha.onended = () => { if (fluxo === meu) { fluxo = null; luz.hidden = true; botao.hidden = false; botao.disabled = false; } };
-      navigator.wakeLock?.request('screen').then((t) => { trava = t; if (!vivo) t.release(); }).catch(() => {});
-      let falhas = 0;
-      const ciclo = async () => {
-        if (!vivo || fluxo !== meu) return;
-        if (!pausada && !document.hidden && video.readyState >= 2) {
-          try {
-            const codigo = naMira(await detector.detect(video));
-            if (codigo && vivo && !pausada) leu(codigo);
-            falhas = 0;
-          } catch (e) {
-            if (++falhas === 20) { console.error(e); avisar('O leitor de código de barras deste celular não respondeu. Use "Sem código".', false); }
-          }
-        }
-        setTimeout(ciclo, 100);
-      };
-      ciclo();
     } catch (e) {
       console.error(e);
-      botao.disabled = false;
-      avisar(e.name === 'NotAllowedError' ? 'Libere a câmera para este site nas permissões do navegador.' : 'Não consegui abrir a câmera.', false);
+      fluxo?.getTracks().forEach((t) => t.stop());
+      fluxo = null;
+      rotulo('');
+      problema({
+        NotAllowedError: 'A câmera está bloqueada para este site. Toque no cadeado ao lado do endereço → Permissões → Câmera → Permitir, e tente de novo.',
+        NotFoundError: 'Não achei nenhuma câmera neste aparelho.',
+        NotReadableError: 'A câmera está sendo usada por outro aplicativo. Feche-o e tente de novo.',
+        SemCamera: 'Este navegador não dá acesso à câmera. Abra o FarmaRotina no Chrome.',
+      }[e.name] || 'Não consegui abrir a câmera.', `${e.name}${e.message ? `: ${e.message}` : ''}`);
+      return;
     }
+    const meu = fluxo;
+    const trilha = meu.getVideoTracks()[0];
+    const luz = $('[data-luz]', main);
+    if (trilha.getCapabilities?.().torch) {
+      let acesa = false;
+      luz.hidden = false;
+      luz.classList.remove('pri');
+      luz.onclick = () => { acesa = !acesa; trilha.applyConstraints({ advanced: [{ torch: acesa }] }).catch(() => {}); luz.classList.toggle('pri', acesa); };
+    }
+    // Câmera tomada por outro app ou tela bloqueada: volta o botão
+    trilha.onended = () => { if (fluxo === meu) { fluxo = null; luz.hidden = true; botao.hidden = false; rotulo(''); } };
+    navigator.wakeLock?.request('screen').then((t) => { trava = t; if (!vivo) t.release(); }).catch(() => {});
+
+    rotulo('Preparando o leitor…');
+    let detector, reserva = false;
+    try {
+      detector = await leitorDoCelular();
+      if (!detector) { detector = await leitorReserva(); reserva = true; }
+    } catch (e) {
+      console.error(e);
+      problema('A câmera abriu, mas o leitor de código de barras não carregou. Confira a internet e ligue de novo, ou use "Sem código".', e.message);
+      meu.getTracks().forEach((t) => t.stop());
+      if (fluxo === meu) fluxo = null;
+      luz.hidden = true;
+      rotulo('');
+      return;
+    }
+    if (!vivo || fluxo !== meu) return;
+    botao.hidden = true;
+    rotulo('');
+    let falhas = 0;
+    const ciclo = async () => {
+      if (!vivo || fluxo !== meu) return;
+      if (!pausada && !document.hidden && video.readyState >= 2) {
+        try {
+          const codigo = naMira(await detector.detect(video));
+          if (codigo && vivo && !pausada) leu(codigo);
+          falhas = 0;
+        } catch (e) {
+          if (++falhas === 10) {
+            console.error(e);
+            if (reserva) problema('O leitor de código de barras não respondeu. Use "Sem código".', e.message);
+            else {
+              try { detector = await leitorReserva(); reserva = true; falhas = 0; } catch (e2) { problema('O leitor de código de barras deste celular não respondeu. Use "Sem código".', e2.message); }
+            }
+          }
+        }
+      }
+      setTimeout(ciclo, 100);
+    };
+    ciclo();
   }
   $('[data-ligar]', main).onclick = ligar;
 
@@ -352,7 +423,7 @@ async function telaContar(main, id) {
     timer = null;
     sair();
     if (!faltouEnviar) { try { localStorage.removeItem(guardado); } catch { /* ignora */ } }
-    main.innerHTML = `<div class="pagina"><div class="alerta info">${icone('circle-check')}<span>Esta contagem foi encerrada no computador.</span></div>
+    main.innerHTML = `<div class="pagina"><div class="alerta info">${icone('circle-check')}<span>A contagem no celular foi parada no computador. O que foi enviado está salvo.</span></div>
       ${faltouEnviar ? `<div class="alerta perigo">${icone('alert-triangle')}<span>As últimas leituras deste celular não chegaram ao computador. Este aparelho contou <b>${fmtNum(total(), 2)}</b> caixa(s);
         a última foi <b>${esc(ultima ? partesDe(ultima).p.n : '—')}</b>. Confira esse trecho no computador.</span></div>` : ''}<a class="btn" href="#">Ver as abertas</a></div>`;
   }, { onde: ['status', 'aberta'] });
