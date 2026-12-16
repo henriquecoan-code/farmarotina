@@ -158,6 +158,20 @@ export async function listar(col, { ordem = 'dataHora', desc = true, de, ate, on
   if (desc) docs.reverse();
   return docs.slice(0, limite);
 }
+// Mesma interface do Firebase; na demonstração acompanha as outras abas deste navegador
+export function observar(col, cb, { onde } = {}) {
+  let antes = null;
+  const ver = () => {
+    const docs = Object.entries(colecao(col)).map(([id, d]) => ({ id, ...structuredClone(d) })).filter((d) => !onde || d[onde[0]] === onde[1]);
+    const agora = JSON.stringify(docs);
+    if (agora !== antes) { antes = agora; cb(docs, { doCache: false }); }
+  };
+  const timer = setInterval(ver, 400);
+  setTimeout(ver, 0);
+  return () => clearInterval(timer);
+}
+window.addEventListener('storage', (e) => { if (e.key === CHAVE && e.newValue) banco = JSON.parse(e.newValue); });
+
 export async function obter(col, id) {
   const d = colecao(col)[id];
   return d ? { id, ...structuredClone(d) } : null;

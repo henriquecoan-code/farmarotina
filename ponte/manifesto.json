@@ -1,9 +1,9 @@
 {
   "manifesto": {
-    "versao": "2.8",
+    "versao": "2.9",
     "arquivos": {
-      "servidor.js": "c74f804c2d8fa43f4b93a374e11f273d87be89281dc3a086336e02e02d301bb2",
-      "consultas.js": "10c44f46c33c7df163947c10387082bda14068d93c85ec4d2c06cc2cdc7ec130",
+      "servidor.js": "4e651f17b742142011d8432e239aaaf1da68805c132f33e8abf96829fbf23f5d",
+      "consultas.js": "9abb2f2431be5cbdb957fb41be6931d7adc68c1920ffc92fee290e40c016a852",
       "banco.js": "7bccea82de39b30d4d3d7caec2449249dd7b86788ac429f72616cbe6d2ac30d3",
       "porta.js": "866de8f2c9ea4b585b55cdc54b3c78e43f5f2a95eda988fac43e4edb3ee6c55c",
       "explorar.js": "8aab855a12df516fa85957828752eb8a7e5a0c01b1aa208c2ae65e014f932148",
@@ -14,7 +14,7 @@
       "config.exemplo.json": "62a7eb2bf2d66d6d1a00475bb000182d35c58db2cc1cd9f6e34e5a73b34ee47b",
       "LEIA-ME.txt": "bc35730084660999ffa33058487629a8aeee5e4c0e48868e3487d2dfd2f68262"
     },
-    "assinadoEm": "2026-12-15T01:38:46.215Z"
+    "assinadoEm": "2026-12-16T01:49:01.467Z"
   },
-  "assinatura": "SIs2Zp3ZtpUyctuMkTMRc8WsmIwou3RfIGlQpu8O9so71kJZSkdVemd5e90bzrWpQes8Hv3J0TDNHI6biffTBg=="
+  "assinatura": "Sqqk3W4x51m/fLn0chEFzkQKV5hnFlu1SL1eRONtNhneL6WgbvPCs73cTDxEdeHDT++cBi3Dy+oB+L5twOL1Ag=="
 }
