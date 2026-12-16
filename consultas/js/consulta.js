@@ -6,14 +6,14 @@ import { CONSULTAS, iniciar, api, telaErro } from './comum.js';
 
 iniciar({
   atual: 'inicio',
-  modulos: CONSULTAS.map((c) => c.modulo),
+  modulos: CONSULTAS.flatMap((c) => c.modulo),
   titulo: 'as consultas do sistema',
   montar: async (main) => {
     main.append(html(`<div class="pagina consultas-inicio">
       <div class="pagina-topo"><h1>${icone('database-search')} Consultas do sistema</h1></div>
       <p class="mudo">Informações lidas direto do sistema da farmácia (Trier), sem alterar nada e sem guardar na nuvem.</p>
       <div class="ponte-status" data-status><span class="mudo">${icone('loader-2 girar')} Verificando a ponte…</span></div>
-      <div class="consultas-cartoes">${CONSULTAS.filter((c) => podeVer(c.modulo)).map((c) => `<a class="consulta-cartao" href="${c.href}">
+      <div class="consultas-cartoes">${CONSULTAS.filter((c) => [c.modulo].flat().some(podeVer)).map((c) => `<a class="consulta-cartao" href="${c.href}">
         ${icone(c.icone)}<b>${esc(c.nome)}</b><span>${esc(c.desc)}</span></a>`).join('')}</div>
     </div>`));
 

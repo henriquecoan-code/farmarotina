@@ -17,7 +17,7 @@ function aviso(raiz, msg, comLink = true) {
 function topo(paginas, atual, perfil) {
   return html(`<header class="sub-topo">
     <a class="marca" href="../index.html" title="Voltar ao ${esc(NOME_APP)}">${icone('first-aid-kit')} ${esc(NOME_APP)}</a>
-    <nav class="sub-nav">${paginas.filter((p) => !p.modulo || podeVer(p.modulo)).map((p) => `<a href="${p.href}" class="${p.id === atual ? 'ativo' : ''}">${icone(p.icone)}<span>${esc(p.nome)}</span></a>`).join('')}</nav>
+    <nav class="sub-nav">${paginas.filter((p) => !p.modulo || [p.modulo].flat().some(podeVer)).map((p) => `<a href="${p.href}" class="${p.id === atual ? 'ativo' : ''}">${icone(p.icone)}<span>${esc(p.nome)}</span></a>`).join('')}</nav>
     <span class="sub-usuario mudo">${DEMO ? '<span class="selo-texto info">Demonstração</span> ' : ''}${esc(perfil.nome || '')}</span>
   </header>`);
 }

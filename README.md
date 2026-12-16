@@ -169,6 +169,13 @@ Item **Consultas Trier** no menu → `consultas/consulta.html`, uma área à par
   - O celular **não fala com a ponte**: o computador manda para o Firebase (`contagem_sessoes`) só produto, código de barras, lote e validade, **sem as quantidades do sistema** (a contagem é às cegas). Cada aparelho grava o próprio documento em `leituras`; sem internet, guarda no aparelho e envia depois.
   - O código de barras comum não traz o lote nem diferencia duas caixas iguais. Precisa das regras novas do `firestore.rules` publicadas.
 
+**Contagem geral** (`consultas/contagem.html`, módulo *contagem*, ponte 3.0) — a mesma contagem dos controlados para **todos os outros produtos**:
+- escolha o **grupo** (RX, genéricos, similares, perfumaria, correlatos, conveniência ou todos) e clique em **Começar contagem**. Funciona igual: fica em andamento até finalizar, salva sozinha, conta pelo celular, reabre para editar e congela o saldo na hora em que o produto é contado;
+- um total por produto, **sem lote** (fora dos controlados o lote do Trier não acompanha o saldo). A tela mostra 300 por vez e filtra por "só o que falta contar", "só os contados" e "só com diferença"; a impressão traz todos do filtro;
+- produtos sem saldo entram só para o celular reconhecer, se forem ativos e tiverem movimento nos últimos 2 anos (rota `/contagem/estoque?grupo=`);
+- o módulo precisa ser liberado para cada usuário na tela Usuários, e as regras novas do `firestore.rules` precisam estar publicadas (coleções `contagens_gerais` e `contagem_sessoes`). Se o Firebase recusar a gravação, a tela mostra o motivo, guarda os números no computador e tenta de novo sozinha;
+- o motor das duas contagens é o `consultas/js/contagem.js`.
+
 **Criar outro módulo de consulta:** consulta SQL em `ponte/consultas.js` + rota em `ponte/servidor.js`; página `.html` + `.js` em `consultas/` usando `iniciar` e `api` de `consultas/js/comum.js`; item em `CONSULTAS` (mesmo arquivo); módulo em `js/perm.js` com `grupo: 'consultas'` (ele já entra no item do menu).
 
 **Instalar a ponte num computador da farmácia (jeito fácil):** no FarmaRotina, abra **Configurações → Ponte do Trier** e clique em **Baixar instalador da ponte (.zip)**. Extraia em `C:\FarmaRotinaPonte` e dê duplo clique em `ponte\instalar.bat`: ele confere o Node.js, instala as dependências, cria o `config.json` (abre no Bloco de Notas para preencher os dados do banco) e liga o início automático. O zip traz um **LEIA-ME.txt** com o passo a passo, os comandos e o que fazer quando não conecta. A senha do banco não vai no zip.

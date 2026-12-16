@@ -8,9 +8,11 @@
 // Endereços: contar.html (contagens abertas) · #sessao=ID
 import { db } from '../../js/db.js';
 import { $, $$, esc, html, icone, fmtData, fmtNum, toast, mensagemErro, normalizar, abrirDialogo } from '../../js/util.js';
+import { podeVer } from '../../js/perm.js';
 import { iniciar } from './comum.js';
 
 const COL = 'contagem_sessoes';
+const MODULO = { controlados: 'controlados', geral: 'contagem' }; // tipo da sessão → permissão
 const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 const SAIU_DA_MIRA = 1200; // ms sem ver o código para a próxima leitura do mesmo produto valer como outra caixa
 
@@ -58,14 +60,15 @@ function telaLista(main) {
     <div class="pagina-topo"><h1>${icone('barcode')} Contar estoque</h1></div>
     <div data-lista><div class="vazio">${icone('loader-2 girar')} Procurando contagens abertas…</div></div></div>`));
   const alvo = $('[data-lista]', main);
-  sair = db.observar(COL, (lista) => {
+  sair = db.observar(COL, (todas) => {
+    const lista = todas.filter((s) => podeVer(MODULO[s.tipo]));
     lista.sort((a, b) => String(b.criadoLocal).localeCompare(String(a.criadoLocal)));
     alvo.innerHTML = lista.length
       ? `<div class="lista">${lista.map((s) => `<a class="linha" href="#sessao=${encodeURIComponent(s.id)}">
           <div class="linha-texto"><div class="linha-titulo">${esc(s.titulo)}</div>
           <div class="linha-sub">começou em ${fmtData(s.data)} · ${fmtNum(s.nProdutos, 0)} produtos · aberta por ${esc(s.criadoPorNome || '')}</div></div>
           ${icone('chevron-right')}</a>`).join('')}</div>`
-      : `<div class="vazio cartao">${icone('device-desktop')} Nenhuma contagem aberta.<br>No computador da farmácia, abra <b>Controlados → Contagem do estoque</b>,
+      : `<div class="vazio cartao">${icone('device-desktop')} Nenhuma contagem aberta.<br>No computador da farmácia, abra <b>Controlados → Contagem do estoque</b> ou <b>Contagem geral</b>,
           comece ou continue uma contagem e clique em <b>Contar pelo celular</b>.</div>`;
   }, { onde: ['status', 'aberta'], erro: (e) => { alvo.innerHTML = `<div class="alerta perigo">${esc(mensagemErro(e))}</div>`; } });
 }
@@ -86,7 +89,8 @@ async function telaContar(main, id) {
   if (partes.length < sessao.nPartes) throw new Error('A lista de produtos veio incompleta. Confira a internet e abra de novo.');
   const porId = new Map(produtos.map((p) => [p.i, p]));
   const porCodigo = new Map();
-  for (const p of produtos) for (const c of p.c) porCodigo.set(semZeros(c), p);
+  for (const p of produtos) for (const c of p.c) if (!porCodigo.has(semZeros(c))) porCodigo.set(semZeros(c), p); // os com saldo vêm antes
+  const porLote = sessao.tipo !== 'geral';
 
   // O que está neste aparelho vale mais que o da nuvem (pode ter leitura feita sem internet)
   let valores = { ...(salvo?.valores || {}) };
@@ -144,7 +148,7 @@ async function telaContar(main, id) {
     const lote = chave.slice(i + 1);
     return { p: porId.get(Number(chave.slice(0, i))), lote: lote.replace(/^\+/, ''), fora: lote.startsWith('+') };
   };
-  const rotLote = ({ p, lote, fora }) => (lote ? `Lote ${lote}${fora ? ' (fora do sistema)' : validade(p, lote)}` : 'Sem lote');
+  const rotLote = ({ p, lote, fora }) => (lote ? `Lote ${lote}${fora ? ' (fora do sistema)' : validade(p, lote)}` : porLote ? 'Sem lote' : `Cód. ${p.i}`);
   const validade = (p, lote) => { const v = p.l.find(([l]) => l === lote)?.[1]; return v ? ` · val. ${fmtData(v).slice(3)}` : ''; };
   const definir = (chave, n) => { if (n > 0) valores[chave] = Math.round(n * 1000) / 1000; else delete valores[chave]; };
 
@@ -200,7 +204,7 @@ async function telaContar(main, id) {
       <div class="contar-qtd"><button type="button" class="btn icone" data-menos aria-label="Menos uma">${icone('minus')}</button>
         <input inputmode="decimal" value="${String(valores[ultima] || 0).replace('.', ',')}" data-valor aria-label="Quantidade contada">
         <button type="button" class="btn icone" data-mais aria-label="Mais uma">${icone('plus')}</button></div>
-      <button type="button" class="link" data-trocar>${icone('replace')} Trocar o lote desta caixa</button>`;
+      ${porLote ? `<button type="button" class="link" data-trocar>${icone('replace')} Trocar o lote desta caixa</button>` : ''}`;
     $('[data-mais]', alvo).onclick = () => somar(ultima, 1);
     $('[data-menos]', alvo).onclick = () => { if (valores[ultima]) somar(ultima, -Math.min(1, valores[ultima])); };
     $('[data-valor]', alvo).onchange = (e) => {
@@ -208,7 +212,7 @@ async function telaContar(main, id) {
       if (!Number.isFinite(n) || n < 0) { toast('Quantidade inválida', 'erro'); desenhar(); return; }
       somar(ultima, n - (valores[ultima] || 0));
     };
-    $('[data-trocar]', alvo).onclick = async () => {
+    if (porLote) $('[data-trocar]', alvo).onclick = async () => {
       const de = ultima;
       if (!valores[de]) return;
       const para = await escolherLote(x.p);
@@ -445,7 +449,7 @@ async function telaContar(main, id) {
 
 iniciar({
   atual: 'contar',
-  modulos: ['controlados'],
+  modulos: ['controlados', 'contagem'],
   titulo: 'a contagem do estoque',
   montar: async (main, p) => {
     perfil = p;
