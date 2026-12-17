@@ -643,12 +643,15 @@ const classeDe = (a) => `CASE WHEN ${a}.tip_classeterapeutica = 1 OR upper(trim(
   WHEN ${a}.tip_classeterapeutica = 3 OR upper(trim(${a}.tip_lista)) = 'G' THEN 3
   WHEN ${a}.tip_classeterapeutica = 2 OR nullif(trim(${a}.tip_lista), '') IS NOT NULL THEN 2 END`;
 const classeSql = classeDe('p');
+// Lista que vale na conferência (ponte 3.1): o adendo do cadastro tem prioridade sobre a lista. O Trier grava o adendo
+// só com a letra: 'C' = receita de C1 (ex.: paracetamol + codeína é A2 com adendo, então entra como C1).
+const listaSql = `CASE upper(trim(p.tip_listaad)) WHEN 'C' THEN 'C1' ELSE coalesce(nullif(upper(trim(p.tip_listaad)), ''), upper(trim(p.tip_lista))) END`;
 const SAIDAS_PERDA = [3, 9, 13, 14, 21, 22]; // vencido, quebra, roubo, recolhimentos
 const SAIDAS_TRANSF = [6, 15, 35, 37];       // transferências
 
 // $1 rede, $2 filial, $3 classe (0 = todas), $4 listas separadas por vírgula ('' = todas), $5 situação ('todos' | 'ativos' | 'inativos')
 const produtosControladosSql = `
-  SELECT p.cod_reduzido AS id, trim(p.nom_produto) AS nome, p.flg_ativo = 'A' AS ativo, upper(trim(p.tip_lista)) AS lista,
+  SELECT p.cod_reduzido AS id, trim(p.nom_produto) AS nome, p.flg_ativo = 'A' AS ativo, ${listaSql} AS lista,
          ${classeSql} AS classe, trim(d.nom_dcb) AS dcb, trim(p.cod_dcb) AS "codDcb", trim(l.nom_laborat) AS lab,
          coalesce(e.qtd_estoque, 0) AS "saldoAtual"
     FROM cadprodu p
@@ -658,7 +661,7 @@ const produtosControladosSql = `
    WHERE p.cod_rede = $1 AND p.flg_excluido IS NULL AND coalesce(p.flg_naoincid, 'N') <> 'S'
      AND ${classeSql} IS NOT NULL
      AND ($3::int = 0 OR ${classeSql} = $3::int)
-     AND ($4::text = '' OR upper(trim(p.tip_lista)) = ANY(string_to_array($4::text, ',')))
+     AND ($4::text = '' OR ${listaSql} = ANY(string_to_array($4::text, ',')))
      AND ($5::text = 'todos' OR ($5::text = 'ativos') = (p.flg_ativo = 'A'))`;
 
 export async function controlados(pool, { rede, filial }, { de, ate, classe = 0, lista = '', situacao = 'todos' }) {
@@ -691,7 +694,7 @@ export async function controlados(pool, { rede, filial }, { de, ate, classe = 0,
              trim(rc.num_receita) AS receita, rc.dat_receita AS "dataReceita", rc.tip_receita AS "tipoReceita",
              trim(m.tip_cr) AS "tipoCr", trim(m.num_crm) AS crm, trim(m.est_crm) AS "ufCrm", trim(m.nom_medico) AS medico,
              (rc.num_nota IS NOT NULL) AS "temReceita", o.flg_saldo_inicial AS "saldoInicial",
-             trim(cl.nom_cliente) AS cliente, trim(rc.nom_paciente) AS paciente,
+             trim(cl.nom_cliente) AS cliente, trim(rc.nom_paciente) AS paciente, trim(rc.num_docpaciente) AS "docPaciente",
              -- Antibiótico vendido na mesma nota de um controlado (C1 etc.): a receita fica junto com a do controlado
              CASE WHEN ${classeDe('p0')} = 1 THEN (
                SELECT trim(p2.nom_produto) FROM cadivend i2
@@ -703,7 +706,7 @@ export async function controlados(pool, { rede, filial }, { de, ate, classe = 0,
         FROM operacao_saida o
         LEFT JOIN cadcvend cv ON cv.cod_rede = o.cod_rede AND cv.cod_filial = o.cod_filial AND cv.num_nota = o.num_nota
         LEFT JOIN cadtpsai ts ON ts.cod_saida = cv.cod_saida
-        LEFT JOIN LATERAL (SELECT r.num_nota, r.num_receita, r.dat_receita, r.tip_receita, r.cod_medico, r.nom_paciente FROM cadrecei r
+        LEFT JOIN LATERAL (SELECT r.num_nota, r.num_receita, r.dat_receita, r.tip_receita, r.cod_medico, r.nom_paciente, r.num_docpaciente FROM cadrecei r
                             WHERE r.cod_rede = o.cod_rede AND r.cod_filial = o.cod_filial AND r.num_nota = o.num_nota
                               AND r.num_seqcadivend = o.num_sequencial LIMIT 1) rc ON true
         LEFT JOIN cadmedic m ON m.cod_rede = o.cod_rede AND m.cod_medico = rc.cod_medico
@@ -736,7 +739,7 @@ export async function controlados(pool, { rede, filial }, { de, ate, classe = 0,
       coluna: m.qtd > 0 ? 'entrada' : SAIDAS_PERDA.includes(m.codSaida) ? 'perda' : SAIDAS_TRANSF.includes(m.codSaida) ? 'transf' : 'saida',
       historico: m.saldoInicial ? 'SALDO INICIAL' : m.tipVenda === 'V' ? 'VENDA' : m.nomSaida || 'SAÍDA',
       tipoDoc: m.tipoDoc, documento: m.documento, cliente: m.cliente || null,
-      paciente: m.paciente && m.paciente !== m.cliente ? m.paciente : null, controladoNaNota: m.controladoNaNota || null,
+      paciente: m.paciente && m.paciente !== m.cliente ? m.paciente : null, docPaciente: m.docPaciente || null, controladoNaNota: m.controladoNaNota || null,
       receita: m.receita || null, dataReceita: m.dataReceita, tipoReceita: m.tipoReceita, temReceita: m.temReceita,
       medico: m.medico || null, crm: m.crm ? `${m.tipoCr || 'CRM'} ${m.crm}${m.ufCrm ? '/' + m.ufCrm : ''}` : null,
     })),

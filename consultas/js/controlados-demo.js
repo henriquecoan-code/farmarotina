@@ -10,7 +10,9 @@ const PRODUTOS = [
   [9105, 'AMOXICILINA 500MG 21CAP (DEMO)', 'T', 1, 'AMOXICILINA', 'LABORATORIO D', 18, [['AM3320', 18, '2027-12-31']]],
   [9106, 'AZITROMICINA 500MG 3CP (DEMO)', 'T', 1, 'AZITROMICINA', 'LABORATORIO B', 7, [['AZ9001', 7, '2027-05-31']]],
   [9107, 'SEMAGLUTIDA 1MG CANETA (DEMO)', 'G', 3, 'SEMAGLUTIDA', 'LABORATORIO E', 2, [['SG0042', 2, '2027-01-31']]],
-  [9108, 'FLUOXETINA 20MG 30CAP (DEMO)', 'C1', 2, 'CLORIDRATO DE FLUOXETINA', 'LABORATORIO C', 0, []],
+  // A2 com adendo no cadastro: vale C1
+  [9109, 'PARACETAMOL+CODEINA 500MG+30MG 12CP (DEMO)', 'C1', 2, 'PARACETAMOL + CODEINA', 'LABORATORIO D', 12, [['PC1200', 12, '2027-09-30']]],
+  [9108,'FLUOXETINA 20MG 30CAP (DEMO)', 'C1', 2, 'CLORIDRATO DE FLUOXETINA', 'LABORATORIO C', 0, []],
 ];
 const MEDICOS = [['CRM', '12345', 'SC', 'DRA. EXEMPLO UM'], ['CRM', '67890', 'SC', 'DR. EXEMPLO DOIS'], ['CRO', '4321', 'SC', 'DR. DENTISTA EXEMPLO']];
 
@@ -33,6 +35,7 @@ function movimentosDoDia(p, dia, n) {
       receita: lista === 'B1' ? `SC${String(1000000 + semente * 911).slice(0, 7)}` : String(semente * 37), dataReceita: somarDias(dia, -2),
       temReceita: true, crm: `${m[0]} ${m[1]}/${m[2]}`, medico: m[3],
       cliente: semente % 2 ? CLIENTES[semente % CLIENTES.length] : null, paciente: semente % 2 ? null : CLIENTES[(semente + 1) % CLIENTES.length],
+      docPaciente: String(1000000 + semente * 37),
       // antibiótico vendido na mesma nota de um C1 (a receita fica com a do C1)
       controladoNaNota: lista === 'T' && semente % 2 ? 'SERTRALINA 50MG 30CP (DEMO)' : null,
     });
