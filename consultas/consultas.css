@@ -398,6 +398,8 @@ small.ctrl-junto { color: var(--info) !important; }
 .contar-lotes .btn { min-height: 56px; justify-content: center; gap: 10px; }
 .contar button.linha, .dialogo button.linha { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border-width: 1px 0 0; cursor: pointer; }
 .contar-busca { max-height: 50vh; overflow-y: auto; margin-top: 10px; }
+.ctrl-acoes { display: flex; gap: 4px; justify-content: flex-end; }
+.ctrl-obs-papel { white-space: pre-wrap; }
 .ctrl-contado { width: 80px; text-align: right; padding: 4px 6px; }
 .ctrl-dif { color: var(--perigo) !important; font-weight: 600; }
 .so-impressao { display: none; }
