@@ -19,7 +19,9 @@ const GUARDADO = 'farmarotina-controlados';
 const CLASSES = [
   { id: 0, nome: 'Todas' }, { id: 1, nome: 'Antimicrobianos' }, { id: 2, nome: 'Controle especial' }, { id: 3, nome: 'Agonista GLP-1' },
 ];
-const LISTAS = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1', 'C2', 'C3', 'C4', 'C5', 'T', 'G'];
+// O filtro agrupa as listas pela letra; a ponte recebe as listas de cada grupo
+const GRUPOS_LISTA = { A: ['A1', 'A2', 'A3'], B: ['B1', 'B2'], C: ['C1', 'C2', 'C3', 'C4', 'C5'], T: ['T'], G: ['G'] };
+const LISTAS = Object.keys(GRUPOS_LISTA);
 const nomeClasse = (c) => CLASSES.find((x) => x.id === Number(c))?.nome || '';
 // Tipo da anotação. Receita de antibiótico vendido junto com um controlado (C1 etc.) fica sempre com a do controlado.
 const TIPOS = [
@@ -43,6 +45,8 @@ const PADRAO = {
 };
 let f = { ...PADRAO };
 try { f = { ...PADRAO, ...JSON.parse(localStorage.getItem(GUARDADO) || '{}') }; } catch { /* usa o padrão */ }
+// Filtro guardado de antes do agrupamento ("C1,B1") vira a letra
+for (const k of ['lista', 'contLista']) f[k] = [...new Set(String(f[k] || '').split(',').filter(Boolean).map((l) => l[0]))].join(',');
 const guardar = () => { try { localStorage.setItem(GUARDADO, JSON.stringify(f)); } catch { /* ignora */ } };
 
 // ---------- estado ----------
@@ -81,8 +85,10 @@ function pagina(main) {
 }
 
 const opcoesClasse = (atual) => CLASSES.map((c) => `<option value="${c.id}" ${Number(atual) === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('');
-// Listas: pode marcar mais de uma (guardadas como "C1,B1"); nenhuma marcada = todas
+// Listas: pode marcar mais de uma (guardadas como "C,B"); nenhuma marcada = todas
 const listasDe = (v) => String(v || '').split(',').filter(Boolean);
+// Para a ponte: "A,T" vira "A1,A2,A3,T" (contagem antiga, guardada como "C1", continua só C1)
+const listasPonte = (v) => listasDe(v).flatMap((l) => GRUPOS_LISTA[l] || [l]).join(',');
 const campoListas = (atual) => `<div class="campo ctrl-listas"><span class="rotulo">Listas <small class="mudo">(nenhuma marcada = todas)</small></span>
   <div class="chips">${LISTAS.map((l) => `<label class="chip"><input type="checkbox" name="lista" value="${l}" ${listasDe(atual).includes(l) ? 'checked' : ''}><span>${l}</span></label>`).join('')}
   <button type="button" class="btn link" data-limpar-listas>Todas</button></div></div>`;
@@ -137,7 +143,7 @@ async function gerarMovimento(corpo, botoes) {
   alvo.innerHTML = `<div class="vazio">${icone('loader-2 girar')} Lendo o sistema…</div>`;
   botoes.innerHTML = '';
   try {
-    const q = new URLSearchParams({ de: f.de, ate: f.ate, classe: f.classe, lista: f.lista, situacao: f.situacao });
+    const q = new URLSearchParams({ de: f.de, ate: f.ate, classe: f.classe, lista: listasPonte(f.lista), situacao: f.situacao });
     const [r] = await Promise.all([api(`/controlados?${q}`), carregarConferencias(f.de, f.ate)]);
     resultado = { ...r, filtros: { ...f } };
     desenharMovimento(corpo, botoes);
@@ -290,7 +296,7 @@ function linhaMovimento(m) {
       ${m.controladoNaNota ? `<small class="ctrl-junto">${icone('link')} Receita junto com ${esc(m.controladoNaNota)}</small>` : ''}
       ${temNota(c) ? `<small class="ctrl-obs">${icone('note')} ${c.tipo ? `<b>${esc(nomeTipo(c.tipo))}</b>${c.obs ? ' · ' : ''}` : ''}${esc(c.obs || '')}</small>` : ''}</td>
     <td>${esc(doc)}</td>
-    <td>${esc(nomeCliente(m))}${m.cliente && m.paciente ? `<small>Paciente: ${esc(m.paciente)}</small>` : ''}</td>
+    <td>${esc(nomeCliente(m))}${m.cliente && m.paciente ? `<small>Paciente: ${esc(m.paciente)}</small>` : ''}${m.docPaciente ? `<small>Doc. ${esc(m.docPaciente)}</small>` : ''}</td>
     <td>${esc(m.receita || '')}${m.dataReceita ? `<small>${esc(fmtData(m.dataReceita))}</small>` : ''}</td>
     <td>${esc(m.crm || '')}${m.medico ? `<small>${esc(m.medico)}</small>` : ''}</td>
     ${f.lotes ? `<td>${esc(m.lote || '')}</td>` : ''}
@@ -413,14 +419,14 @@ function atualizarCartao(p, el) {
 }
 
 function exportarCSV() {
-  const linhas = [['Código', 'Produto', 'DCB', 'Lista', 'Laboratório', 'Saldo anterior', 'Saldo final', 'Data', 'Histórico', 'Documento', 'Cliente',
+  const linhas = [['Código', 'Produto', 'DCB', 'Lista', 'Laboratório', 'Saldo anterior', 'Saldo final', 'Data', 'Histórico', 'Documento', 'Cliente', 'Doc. paciente',
     'Receita', 'Data receita', 'Prescritor', 'Lote', 'Entrada', 'Saída', 'Perda', 'Transf.', 'Estoque', 'Conferido', 'Tipo', 'Anotação', 'Conferido por']];
   for (const p of montarProdutos()) {
     const base = [p.id, p.nome, p.dcb || '', p.lista || '', p.lab || '', p.saldoAnterior, p.saldoFinal];
     if (!p.movs.length) linhas.push(base);
     for (const m of p.movs) {
       const c = conferencias.get(m.chave) || {};
-      linhas.push([...base, dataHora(m.data), m.historico, m.documento ? `${m.tipoDoc || ''} ${m.documento}` : '', nomeCliente(m), m.receita || '',
+      linhas.push([...base, dataHora(m.data), m.historico, m.documento ? `${m.tipoDoc || ''} ${m.documento}` : '', nomeCliente(m), m.docPaciente || '', m.receita || '',
         m.dataReceita ? fmtData(m.dataReceita) : '', [m.crm, m.medico].filter(Boolean).join(' '), m.lote || '',
         ...COLUNAS.map((col) => (m.coluna === col.id ? m.qtd : '')), m.estoque, c.conferido ? 'sim' : '', nomeTipo(c.tipo), c.obs || '', c.conferido ? c.atualizadoPorNome || '' : '']);
     }
@@ -678,7 +684,7 @@ const contagemEstoque = criarContagem({
   tipo: 'controlados', nome: 'Controlados', colecao: 'controlados_contagens', guardado: 'farmarotina-controlados-contagem',
   pendentes: 'farmarotina-controlados-contagens-pendentes', demo: 'controlados',
   unidade: 'lotes', versaoPonte: '2.9',
-  rota: (c) => `/controlados/estoque?${new URLSearchParams({ classe: c.classe, lista: c.lista || '' })}`,
+  rota: (c) => `/controlados/estoque?${new URLSearchParams({ classe: c.classe, lista: listasPonte(c.lista) })}`,
   titulo: (c) => `${nomeClasse(c.classe)}${textoListas(c.lista)}`,
   campos: () => `<div class="campo"><label class="rotulo">Nova contagem: classe terapêutica</label><select name="classe">${opcoesClasse(f.contClasse)}</select></div>
       ${campoListas(f.contLista)}`,
