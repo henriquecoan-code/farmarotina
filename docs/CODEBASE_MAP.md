@@ -183,7 +183,7 @@ Ficam em `usuarios/{uid}.preferencias` e acompanham a pessoa em qualquer aparelh
 | `crediario.html` | crediario | `/clientes`, `/clientes/:id`, `/clientes/:id/cadastro`, `/clientes/:id/compras` (aba Histórico, ponte 2.7), `/recebimentos`, `/atrasados` | nada |
 | `produtos.html` | produtos | `/produtos`, `/produtos/:id`, `/produtos/:id/info` | nada |
 | `orcamento.html` | orcamento | `/orcamento/produtos` (sem custo/margem) | `orcamentos` (com nome e telefone do cliente) |
-| `contagem.html` | contagem | `/contagem/estoque?grupo=` (ponte 3.0); motor em `consultas/js/contagem.js`, o mesmo da contagem dos controlados | `contagens_gerais`, `contagem_sessoes` |
+| `contagem.html` | contagem | `/contagem/estoque?grupo=` (ponte 3.0); motor em `consultas/js/contagem.js`, o mesmo da contagem dos controlados (anotações por linha e geral no campo `obs`) | `contagens_gerais`, `contagem_sessoes` |
 | `contar.html` | controlados ou contagem | nenhuma (tela do celular; a lista vem do computador pelo Firebase) | `contagem_sessoes/{id}/leituras` |
 | `dre.html` | dre (só admin) | `/dre?de=&ate=` (máx. 12 meses) | `dre_regras`, `dre_ajustes` |
 

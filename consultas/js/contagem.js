@@ -5,8 +5,9 @@
 //   {cfg.colecao}/{AAAA-MM-DD_classe_lista[_x]} {
 //     data (do começo), classe, lista, status: 'andamento' | 'finalizada', finalizadaEm, totais,
 //     valores: { chave: 'digitado' }, base: { chave: bipado na hora em que foi digitado }, extras: [{ id, lote }],
-//     sistema: { chave: { q: saldo do sistema na hora em que foi contado, c: contado } }, itens: [retrato ao finalizar] }
-//   Na geral (cfg.compacta), valores/base/extras/sistema vão em "numeros" (JSON) e o retrato em {id}/partes/itens.
+//     sistema: { chave: { q: saldo do sistema na hora em que foi contado, c: contado } }, itens: [retrato ao finalizar],
+//     obs: { chave: 'anotação do produto/lote', geral: 'anotação da contagem inteira' } (só existe quando há anotação) }
+//   Na geral (cfg.compacta), valores/base/extras/sistema/obs vão em "numeros" (JSON) e o retrato em {id}/partes/itens.
 //   contagem_sessoes/…  contagem aberta para os celulares (formato em contar.js)
 // Chave: 'id|LOTE'; 'id|' sem lote; 'id|+LOTE' lote fora do sistema.
 // O saldo do sistema é congelado quando o produto é contado: venda feita depois não vira diferença.
@@ -26,7 +27,8 @@ export function criarContagem(cfg) {
 const COL_CONT = cfg.colecao;
 const api = (caminho) => apiPonte(caminho, cfg.demo);
 let filtro = { busca: '', mostrar: 'todos', limite: LINHAS_POR_VEZ };
-const VAZIA = { chave: '', valores: {}, base: {}, extras: [], sistema: {}, sujas: [] };
+const VAZIA = { chave: '', valores: {}, base: {}, extras: [], sistema: {}, obs: {}, sujas: [] };
+const SUJA_OBS = 'obs:'; // em sujas, anotação ainda não gravada: 'obs:' + chave (separada do número do mesmo produto)
 let estoque = null;    // resposta de /controlados/estoque da contagem aberta
 let contagem = { ...VAZIA }; // contagem aberta, com cópia neste navegador (sujas = chaves ainda não gravadas na nuvem)
 let contagemDoc = null; // documento na nuvem (null = ainda não criado)
@@ -36,7 +38,7 @@ let finalizadaFora = ''; // quem finalizou em outro computador enquanto estava a
 try {
   const local = JSON.parse(localStorage.getItem(cfg.guardado) || '{}');
   // Rascunho da versão anterior: nada dele foi para a nuvem
-  if (local.chave) contagem = { ...VAZIA, ...local, sujas: local.sujas || Object.keys(local.valores || {}) };
+  if (local.chave) contagem = { ...VAZIA, obs: {}, ...local, sujas: local.sujas || Object.keys(local.valores || {}) };
 } catch { /* vazio */ }
 // Contagens com números que ainda não chegaram à nuvem quando outra foi aberta: { chave: contagem }
 const GUARDADO_PENDENTES = cfg.pendentes;
@@ -60,6 +62,8 @@ window.addEventListener('pagehide', () => { if (timerLocal) guardarContagem(); }
 const CAMPOS = ['valores', 'base', 'extras', 'sistema'];
 const empacotar = (c) => {
   const dados = Object.fromEntries(CAMPOS.map((k) => [k, c[k]]));
+  // Só vai quando existe (ou para apagar a que estava lá): contagem sem anotação não depende das regras novas do Firebase
+  if (Object.keys(c.obs).length || (c === contagem && contagemDoc?.obs)) dados.obs = c.obs;
   return cfg.compacta ? { numeros: JSON.stringify(dados) } : dados;
 };
 const desempacotar = (doc) => {
@@ -200,7 +204,8 @@ async function salvarAndamento(extra = {}) {
 
 // Gravação recusada: os números continuam aqui, marcados para gravar, e tenta de novo a cada 30 segundos
 function falhou(e) {
-  contagem.sujas = [...new Set([...contagem.sujas, ...Object.keys(contagem.valores), ...Object.keys(contagem.sistema)])];
+  contagem.sujas = [...new Set([...contagem.sujas, ...Object.keys(contagem.valores), ...Object.keys(contagem.sistema),
+    ...Object.keys(contagem.obs).map((k) => SUJA_OBS + k)])];
   guardarContagem();
   contagemEstado = 'não salvo na nuvem';
   contagemErro = String(e?.code || '').includes('permission-denied')
@@ -223,9 +228,15 @@ function juntarNuvem(doc) {
     for (const k of sujas) { if (contagem[nome][k] === undefined) delete junto[k]; else junto[k] = contagem[nome][k]; }
     return junto;
   };
+  const obs = { ...(doc.obs || {}) };
+  for (const s of sujas) {
+    if (!s.startsWith(SUJA_OBS)) continue;
+    const k = s.slice(SUJA_OBS.length);
+    if (contagem.obs[k]) obs[k] = contagem.obs[k]; else delete obs[k];
+  }
   const extras = [...(doc.extras || [])];
   for (const x of contagem.extras) if (!extras.some((e) => e.id === x.id && e.lote === x.lote)) extras.push(x);
-  contagem = { ...contagem, valores: campo('valores'), base: campo('base'), sistema: campo('sistema'), extras };
+  contagem = { ...contagem, valores: campo('valores'), base: campo('base'), sistema: campo('sistema'), extras, obs };
   guardarContagem();
 }
 
@@ -263,7 +274,7 @@ function abaContagem(corpo, botoes) {
     const [data, classe, lista] = chave.split('_');
     return lista ? { id: chave, data, classe: Number(classe), lista: lista === 'todas' ? '' : lista, ...extra } : null;
   };
-  const rascunhos = () => [contagem, ...Object.values(lerPendentes())].filter((x) => x.chave && Object.keys(x.valores).length && x.sujas.length)
+  const rascunhos = () => [contagem, ...Object.values(lerPendentes())].filter((x) => x.chave && x.sujas.length && (Object.keys(x.valores).length || Object.keys(x.obs || {}).length))
     .map((x) => daChave(x.chave, { aviso: 'guardada só neste computador' }));
   const listar = () => {
     const alvo = $('[data-andamento]', corpo);
@@ -319,7 +330,7 @@ async function abrirContagem(corpo, botoes, c) {
     if (!naTela()) return;
     if (contagem.chave !== c.id) {
       if (contagem.chave && contagem.sujas.length) mudarPendente(contagem.chave, contagem);
-      contagem = { ...VAZIA, valores: {}, base: {}, extras: [], sistema: {}, sujas: [], ...lerPendentes()[c.id] };
+      contagem = { ...VAZIA, valores: {}, base: {}, extras: [], sistema: {}, obs: {}, sujas: [], ...lerPendentes()[c.id] };
     }
     contagem = { ...contagem, chave: c.id, data: c.data };
     contagemDoc = doc;
@@ -370,7 +381,7 @@ async function abrirContagem(corpo, botoes, c) {
     const voltou = !vista;
     vista = true;
     if (voltou) { finalizadaFora = ''; redesenhar(); }
-    const numeros = (x) => JSON.stringify(['valores', 'base', 'sistema', 'extras'].map((k) => (Array.isArray(x?.[k]) ? x[k] : Object.entries(x?.[k] || {}).sort(([a], [b]) => (a < b ? -1 : 1)))));
+    const numeros = (x) => JSON.stringify(['valores', 'base', 'sistema', 'extras', 'obs'].map((k) => (Array.isArray(x?.[k]) ? x[k] : Object.entries(x?.[k] || {}).sort(([a], [b]) => (a < b ? -1 : 1)))));
     const mudou = numeros(d) !== numeros(contagemDoc) && numeros(d) !== numeros(contagem);
     contagemDoc = d;
     if (!mudou) return;
@@ -430,7 +441,8 @@ function linhasContagem() {
   // prateleira, ou lote contado que depois foi todo vendido
   const existentes = new Set(linhas.map((l) => l.chave));
   const outras = [...contagem.extras.map((x) => `${x.id}|+${x.lote}`), ...Object.keys(celular.valores), ...Object.keys(contagem.valores)];
-  for (const chave of outras) {
+  const soAnotadas = new Set(Object.keys(contagem.obs).filter((k) => k.includes('|') && !outras.includes(k))); // vendido depois de anotado
+  for (const chave of [...outras, ...soAnotadas]) {
     if (existentes.has(chave)) continue;
     existentes.add(chave);
     const i = chave.indexOf('|');
@@ -439,7 +451,7 @@ function linhasContagem() {
     const z = zerados.get(id);
     const p = comSaldo.get(id)
       || { ...(z || { id, nome: contagemDoc?.itens?.find((x) => x.id === id)?.produto || `Produto ${id}` }), saldoAtual: 0, lotes: [] };
-    const extra = lote !== '' && !contagem.sistema[chave]?.q;
+    const extra = lote.startsWith('+') || (lote !== '' && !contagem.sistema[chave]?.q && !soAnotadas.has(chave));
     const nova = { p, lote: lote.replace(/^\+/, ''), validade: null, agora: 0, extra, semLote: lote === '', chave };
     const ultima = linhas.findLastIndex((l) => l.p.id === id);
     if (ultima < 0) linhas.push(nova); else linhas.splice(ultima + 1, 0, nova);
@@ -454,6 +466,7 @@ function desenharContagem(corpo, botoes) {
   const foco = document.activeElement?.closest?.('[data-resultado] tr[data-chave]')?.dataset.chave;
   const digitando = foco && document.activeElement.matches('[data-contado]') ? document.activeElement.value : null;
   const focoBusca = document.activeElement?.matches?.('[data-resultado] [data-busca]') ? document.activeElement.selectionStart : null;
+  const focoGeral = document.activeElement?.matches?.('[data-resultado] [data-obs-geral]') ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   botoes.innerHTML = `
     <button type="button" class="btn" data-folha title="Imprimir a folha para contar à mão">${icone('file-text')}<span class="some-celular"> Folha</span></button>
     <button type="button" class="btn" data-imprimir title="Imprimir o resultado">${icone('printer')}<span class="some-celular"> Imprimir</span></button>
@@ -479,16 +492,19 @@ function desenharContagem(corpo, botoes) {
     <div class="metricas ctrl-metricas" data-metricas></div>
     <div class="cartao ctrl-filtros-tela">
       <input type="search" data-busca placeholder="Filtrar por produto${cfg.semLotes ? ', laboratório ou código' : ', DCB ou lote'}" value="${esc(filtro.busca)}">
-      <select data-mostrar aria-label="Mostrar">${[['todos', 'Mostrar todos'], ['faltam', 'Só o que falta contar'], ['contados', 'Só os contados'], ['dif', 'Só com diferença']]
+      <select data-mostrar aria-label="Mostrar">${[['todos', 'Mostrar todos'], ['faltam', 'Só o que falta contar'], ['contados', 'Só os contados'], ['dif', 'Só com diferença'], ['obs', 'Só com anotação']]
         .map(([v, n]) => `<option value="${v}" ${filtro.mostrar === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <button type="button" class="btn" data-limpar>${icone('eraser')} Limpar contagem</button>
     </div>
+    <div class="cartao so-tela"><label class="rotulo" for="obs-geral">${icone('notes')} Anotação geral da contagem</label>
+      <textarea id="obs-geral" data-obs-geral rows="2" maxlength="2000" placeholder="Ex.: falta conferir a gaveta de cima; caixas separadas para devolução">${esc(contagem.obs.geral || '')}</textarea></div>
     <div class="area-impressao-cab so-impressao">
       <b>${esc(NOME_FARMACIA)} · Contagem do estoque: ${esc(cfg.nome)} (em andamento)</b>
       <span>${fmtData(contagem.data)} · ${esc(tituloContagem(estoque))}</span>
+      <span class="ctrl-obs-papel" data-obs-papel>${textoObsPapel()}</span>
     </div>
     <div class="cartao tabela-rolagem"><table class="mini-tabela compacta ctrl-contagem"><thead><tr>
-      <th>Produto</th>${cfg.semLotes ? '' : '<th>Lote</th><th>Validade</th>'}<th class="num">Sistema</th><th class="num">Contado</th><th class="num">Diferença</th>${cfg.semLotes ? '' : '<th class="so-tela"></th>'}
+      <th>Produto</th>${cfg.semLotes ? '' : '<th>Lote</th><th>Validade</th>'}<th class="num">Sistema</th><th class="num">Contado</th><th class="num">Diferença</th><th class="so-tela"></th>
     </tr></thead><tbody></tbody></table>
       <div class="ctrl-mais so-tela" data-mais></div></div>`;
   const tbody = $('tbody', alvo);
@@ -497,7 +513,7 @@ function desenharContagem(corpo, botoes) {
   const campo = (l) => (contagem.valores[l.chave] === undefined || l.contado === null ? contagem.valores[l.chave] ?? '' : String(l.contado).replace('.', ','));
   const desenharLinhas = () => {
     const palavras = normalizar(filtro.busca).trim().split(/\s+/).filter(Boolean);
-    const passa = { todos: () => true, faltam: (l) => l.contado === null, contados: (l) => l.contado !== null, dif: (l) => !!l.dif }[filtro.mostrar];
+    const passa = { todos: () => true, faltam: (l) => l.contado === null, contados: (l) => l.contado !== null, dif: (l) => !!l.dif, obs: (l) => !!contagem.obs[l.chave] }[filtro.mostrar];
     const todas = linhas.filter((l) => {
       if (!passa(l)) return false;
       if (!palavras.length) return true;
@@ -514,14 +530,15 @@ function desenharContagem(corpo, botoes) {
       const novo = l.p.id !== anterior;
       anterior = l.p.id;
       return `<tr data-chave="${esc(l.chave)}" class="${novo ? 'ctrl-novo-produto' : ''}">
-        <td>${novo ? `<b>${esc(l.p.nome)}</b><small>Cód. ${l.p.id}${l.p.lista ? ` · ${esc(l.p.lista)}` : ''}${cfg.semLotes ? (l.p.lab ? ` · ${esc(l.p.lab)}` : '') : ` · saldo ${fmtNum(l.p.saldoAtual, 3)}`}</small>` : ''}</td>
+        <td>${novo ? `<b>${esc(l.p.nome)}</b><small>Cód. ${l.p.id}${l.p.lista ? ` · ${esc(l.p.lista)}` : ''}${cfg.semLotes ? (l.p.lab ? ` · ${esc(l.p.lab)}` : '') : ` · saldo ${fmtNum(l.p.saldoAtual, 3)}`}</small>` : ''}${contagem.obs[l.chave] ? `<small class="ctrl-obs">${cfg.semLotes || l.semLote || !l.lote ? '' : `Lote ${esc(l.lote)}: `}${esc(contagem.obs[l.chave])}</small>` : ''}</td>
         ${cfg.semLotes ? '' : `<td>${l.semLote || !l.lote ? '<span class="mudo">sem lote</span>' : esc(l.lote)}${l.extra ? ' <span class="selo-texto atencao">fora do sistema</span>' : ''}</td>
         <td>${l.validade ? esc(fmtData(l.validade)) : ''}</td>`}
         <td class="num" data-sistema>${sistemaHtml(l)}</td>
         <td class="num"><input class="ctrl-contado" inputmode="decimal" data-contado value="${esc(campo(l))}"
           placeholder="${l.bipado === null ? '' : esc(fmtNum(l.bipado, 3))}" aria-label="Contado">${l.bipado === null ? '' : `<small class="ctrl-bipado" title="Bipado no celular">${icone('device-mobile')} ${fmtNum(l.bipado, 3)}</small>`}</td>
         <td class="num ${l.dif ? 'ctrl-dif' : ''}" data-dif>${difTexto(l)}</td>
-        ${cfg.semLotes ? '' : `<td class="so-tela">${novo ? `<button type="button" class="btn icone" data-lote="${l.p.id}" title="Lote que não está no sistema" aria-label="Adicionar lote">${icone('plus')}</button>` : ''}</td>`}
+        <td class="so-tela"><div class="ctrl-acoes">${!cfg.semLotes && novo ? `<button type="button" class="btn icone" data-lote="${l.p.id}" title="Lote que não está no sistema" aria-label="Adicionar lote">${icone('plus')}</button>` : ''}
+          <button type="button" class="btn icone ${contagem.obs[l.chave] ? 'ctrl-tem-nota' : ''}" data-anotar title="${contagem.obs[l.chave] ? 'Ver ou editar a anotação' : 'Anotar'}" aria-label="Anotação">${icone(contagem.obs[l.chave] ? 'note' : 'pencil-plus')}</button></div></td>
       </tr>`;
     }).join('') : '<tr><td colspan="7" class="vazio-cel">Nenhum produto com esses filtros.</td></tr>';
     $$('[data-contado]', tbody).forEach((i) => {
@@ -538,6 +555,12 @@ function desenharContagem(corpo, botoes) {
         cel.classList.toggle('ctrl-dif', !!l.dif);
         $('[data-sistema]', tr).innerHTML = sistemaHtml(l);
         metricas();
+      };
+    });
+    $$('[data-anotar]', tbody).forEach((b) => {
+      b.onclick = () => {
+        const l = linhas.find((x) => x.chave === b.closest('tr').dataset.chave);
+        dialogoAnotacao(l, () => { if (alvo.isConnected && estoque) desenharContagem(corpo, botoes); });
       };
     });
     $$('[data-lote]', tbody).forEach((b2) => {
@@ -560,6 +583,10 @@ function desenharContagem(corpo, botoes) {
   $('[data-voltar]', alvo).onclick = () => abaVoltar(corpo, botoes);
   $('[data-busca]', alvo).oninput = (e) => { filtro.busca = e.target.value; filtro.limite = LINHAS_POR_VEZ; desenharLinhas(); };
   $('[data-mostrar]', alvo).onchange = (e) => { filtro.mostrar = e.target.value; filtro.limite = LINHAS_POR_VEZ; desenharLinhas(); };
+  $('[data-obs-geral]', alvo).oninput = (e) => {
+    anotar('geral', e.target.value);
+    $('[data-obs-papel]', alvo).innerHTML = textoObsPapel();
+  };
   const botaoAbrir = $('[data-abrir-celular]', alvo);
   if (botaoAbrir) botaoAbrir.onclick = async () => {
     if (!estoque.zerados) { toast(`A ponte deste computador está desatualizada (precisa da versão ${cfg.versaoPonte}). Feche a janela da ponte e abra de novo.`, 'erro'); return; }
@@ -590,7 +617,7 @@ function desenharContagem(corpo, botoes) {
     desenharContagem(corpo, botoes);
   };
   $('[data-limpar]', alvo).onclick = async () => {
-    if (!confirm('Apagar todos os números desta contagem, inclusive os bipados no celular? Não dá para desfazer.')) return;
+    if (!confirm('Apagar todos os números desta contagem, inclusive os bipados no celular? Não dá para desfazer. (As anotações ficam.)')) return;
     try { await pararSessao({ chave: `apagada_${contagem.chave}` }); } catch (e) { toast(mensagemErro(e), 'erro'); return; }
     ouvirCelular(null);
     const chaves = [...new Set([...contagem.sujas, ...Object.keys(contagem.valores), ...Object.keys(contagem.sistema)])];
@@ -622,6 +649,36 @@ function desenharContagem(corpo, botoes) {
     if (i) { i.focus(); if (digitando !== null && contagem.sujas.includes(foco)) i.value = digitando; i.setSelectionRange(i.value.length, i.value.length); }
   }
   if (focoBusca !== null) { const b = $('[data-busca]', alvo); b.focus(); b.setSelectionRange(focoBusca, focoBusca); }
+  if (focoGeral) { const g = $('[data-obs-geral]', alvo); g.focus(); g.setSelectionRange(...focoGeral); }
+}
+
+// ---------- anotações ----------
+// chave = a da linha (produto ou lote) ou 'geral'
+function anotar(chave, texto) {
+  if (texto.trim()) contagem.obs[chave] = texto; else delete contagem.obs[chave];
+  marcarSuja(SUJA_OBS + chave);
+}
+function textoObsPapel() { return contagem.obs.geral ? `<b>Anotação:</b> ${esc(contagem.obs.geral)}` : ''; }
+
+function dialogoAnotacao(l, aoSalvar) {
+  const daContagem = contagem.chave;
+  const tinha = contagem.obs[l.chave] || '';
+  const form = html(`<form class="form">
+    <p class="mudo pequeno">${esc(l.p.nome)}${cfg.semLotes ? '' : l.semLote || !l.lote ? ' · sem lote' : ` · lote ${esc(l.lote)}`}</p>
+    <div class="campo"><label class="rotulo" for="obs-linha">Anotação</label>
+      <textarea id="obs-linha" name="obs" rows="4" maxlength="500" placeholder="Ex.: caixa amassada, vence este mês, achado em outra prateleira">${esc(tinha)}</textarea></div>
+    <div class="acoes">${tinha ? `<button type="button" class="btn" data-apagar>${icone('trash')} Apagar</button>` : ''}<button class="btn pri">${icone('device-floppy')} Salvar</button></div>
+  </form>`);
+  const { fechar } = abrirDialogo('Anotação', form);
+  const salvar = (texto) => {
+    fechar();
+    if (contagem.chave !== daContagem) return;
+    anotar(l.chave, texto);
+    aoSalvar();
+  };
+  form.onsubmit = (e) => { e.preventDefault(); salvar(form.elements.obs.value.trim()); };
+  if (tinha) $('[data-apagar]', form).onclick = () => salvar('');
+  form.elements.obs.focus();
 }
 
 async function finalizarContagem(corpo, botoes) {
@@ -633,23 +690,23 @@ async function finalizarContagem(corpo, botoes) {
     aberta ? 'Os celulares param de contar: confira antes se eles mostram "enviado".' : '', 'Finalizar a contagem?'].filter(Boolean).join('\n'))) return;
   const itens = linhas.map((l) => ({
     id: l.p.id, produto: l.p.nome, lista: l.p.lista || '', lote: l.semLote ? '' : l.lote, semLote: !!l.semLote, foraDoSistema: !!l.extra,
-    sistema: l.sistema, contado: l.contado, dif: l.dif,
+    sistema: l.sistema, contado: l.contado, dif: l.dif, ...(contagem.obs[l.chave] ? { obs: contagem.obs[l.chave] } : {}),
   }));
   finalizando = true;
   clearTimeout(timerSalvar);
   timerSalvar = null;
   pararContagens?.(); // senão a própria finalização avisa "finalizada em outro computador"
   pararContagens = null;
-  // Na contagem geral o retrato vai à parte (só o que foi contado), para o documento principal continuar leve
+  // Na contagem geral o retrato vai à parte (só o que foi contado ou anotado), para o documento principal continuar leve
   let ok = true;
   if (cfg.compacta) {
-    const contados = itens.filter((x) => x.contado !== null).map((x) => [x.id, x.produto, x.sistema, x.contado]);
+    const contados = itens.filter((x) => x.contado !== null || x.obs).map((x) => [x.id, x.produto, x.sistema, x.contado, ...(x.obs ? [x.obs] : [])]);
     try { await db.definir(`${COL_CONT}/${contagem.chave}/partes`, 'itens', { itens: JSON.stringify(contados) }); } catch (e) { ok = false; falhou(e); }
   }
   ok &&= await salvarAndamento({ status: 'finalizada', finalizadaEm: agoraLocal(), ...(cfg.compacta ? {} : { itens }) });
   if (!ok) { finalizando = false; toast(`Contagem ${contagemEstado}`, 'erro'); return; }
   try { await pararSessao(); } catch (e) { toast(mensagemErro(e), 'erro'); }
-  contagem = { ...VAZIA, valores: {}, base: {}, extras: [], sistema: {}, sujas: [] };
+  contagem = { ...VAZIA, valores: {}, base: {}, extras: [], sistema: {}, obs: {}, sujas: [] };
   guardarContagem();
   finalizando = false;
   toast('Contagem finalizada', 'ok');
@@ -672,16 +729,21 @@ async function dialogoHistorico(abrir) {
         if (cfg.compacta) {
           try {
             const r = await db.obter(`${COL_CONT}/${c.id}/partes`, 'itens');
-            itens = JSON.parse(r?.itens || '[]').map(([id, produto, sistema, contado]) => ({ id, produto, sistema, contado, dif: arred(contado - sistema) }));
+            itens = JSON.parse(r?.itens || '[]').map(([id, produto, sistema, contado, obs]) => ({ id, produto, sistema, contado, obs, dif: contado === null ? null : arred(contado - sistema) }));
           } catch (e) { toast(mensagemErro(e), 'erro'); return; }
         }
         const difs = itens.filter((i) => i.dif);
+        const anotados = itens.filter((i) => i.obs);
+        const geral = desempacotar(c).obs?.geral;
+        const nomeLote = (i) => (i.semLote || !i.lote ? 'sem lote' : esc(i.lote));
         corpo.innerHTML = `<p class="mudo pequeno">Começou em ${esc(fmtData(c.data))} · ${esc(tituloContagem(c))} · finalizada por ${esc(c.atualizadoPorNome || '')} em ${esc(fmtDataHora(c.finalizadaEm || c.atualizadoLocal || ''))}</p>
           <p><b>${fmtNum(difs.length, 0)}</b> ${cfg.unidade} com diferença, de ${fmtNum(Number(c.contados) || 0, 0)} contados.</p>
+          ${geral ? `<p class="ctrl-obs-papel"><b>Anotação geral:</b> ${esc(geral)}</p>` : ''}
           <p><button type="button" class="btn" data-reabrir>${icone('pencil')} Reabrir para editar</button></p>
           ${difs.length ? `<table class="mini-tabela compacta"><thead><tr><th>Produto</th>${cfg.semLotes ? '' : '<th>Lote</th>'}<th class="num">Sistema</th><th class="num">Contado</th><th class="num">Dif.</th></tr></thead>
-          <tbody>${difs.map((i) => `<tr><td>${esc(i.produto)}</td>${cfg.semLotes ? '' : `<td>${i.semLote || !i.lote ? 'sem lote' : esc(i.lote)}</td>`}<td class="num">${fmtNum(i.sistema, 3)}</td>
-            <td class="num">${fmtNum(i.contado, 3)}</td><td class="num ctrl-dif">${i.dif > 0 ? '+' : ''}${fmtNum(i.dif, 3)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+          <tbody>${difs.map((i) => `<tr><td>${esc(i.produto)}</td>${cfg.semLotes ? '' : `<td>${nomeLote(i)}</td>`}<td class="num">${fmtNum(i.sistema, 3)}</td>
+            <td class="num">${fmtNum(i.contado, 3)}</td><td class="num ctrl-dif">${i.dif > 0 ? '+' : ''}${fmtNum(i.dif, 3)}</td></tr>`).join('')}</tbody></table>` : ''}
+          ${anotados.length ? `<h3>Anotações</h3><table class="mini-tabela compacta"><tbody>${anotados.map((i) => `<tr><td>${esc(i.produto)}${cfg.semLotes ? '' : ` · ${nomeLote(i)}`}<small class="ctrl-obs">${esc(i.obs)}</small></td></tr>`).join('')}</tbody></table>` : ''}`;
         $('[data-reabrir]', corpo).onclick = () => {
           if (!confirm('Reabrir esta contagem? Ela volta para "em andamento" até alguém finalizar de novo.')) return;
           fechar();
