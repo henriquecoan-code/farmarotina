@@ -774,7 +774,8 @@ export async function controladosEstoque(pool, { rede, filial }, { classe = 0, l
   const temSaldo = (p) => p.saldoAtual !== 0 || p.lotes.length > 0;
   return {
     produtos: rows.filter(temSaldo),
-    zerados: rows.filter((p) => !temSaldo(p) && p.codigos.length).map(({ id, nome, lista, dcb, codigos }) => ({ id, nome, lista, dcb, codigos })),
+    // ponte 3.2: com laboratório e também os sem código de barras (para "Adicionar produto" na contagem)
+    zerados: rows.filter((p) => !temSaldo(p)).map(({ id, nome, lista, dcb, lab, codigos }) => ({ id, nome, lista, dcb, lab, codigos })),
   };
 }
 
