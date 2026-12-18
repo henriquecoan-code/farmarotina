@@ -399,6 +399,13 @@ small.ctrl-junto { color: var(--info) !important; }
 .contar button.linha, .dialogo button.linha { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border-width: 1px 0 0; cursor: pointer; }
 .contar-busca { max-height: 50vh; overflow-y: auto; margin-top: 10px; }
 .ctrl-acoes { display: flex; gap: 4px; justify-content: flex-end; }
+/* Contagem: cartão "Produtos a mais" (achados na prateleira e que o sistema não tem) e a janela de adicionar */
+.ctrl-sobra { border-left: 4px solid var(--atencao, #d97706); }
+.ctrl-sobra-topo { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; }
+.ctrl-sobra-topo small { display: block; }
+.ctrl-sobra .tabela-rolagem { margin-top: 8px; }
+.ctrl-adicionar-lista { max-height: 260px; overflow-y: auto; }
+.ctrl-adicionar-lista small { display: block; color: var(--texto-2); }
 .ctrl-obs-papel { white-space: pre-wrap; }
 .ctrl-contado { width: 80px; text-align: right; padding: 4px 6px; }
 .ctrl-dif { color: var(--perigo) !important; font-weight: 600; }

@@ -60,7 +60,7 @@ export function demoControlados(caminho) {
         codigos: [`789000000${p[0]}`],
         lotes: p[7].map(([lote, qtd, validade]) => ({ lote, qtd, validade })),
       })),
-      zerados: filtrar(q).filter((p) => !p[6] && !p[7].length).map((p) => ({ id: p[0], nome: p[1], lista: p[2], dcb: p[4], codigos: [`789000000${p[0]}`] })),
+      zerados: filtrar(q).filter((p) => !p[6] && !p[7].length).map((p) => ({ id: p[0], nome: p[1], lista: p[2], dcb: p[4], lab: p[5], codigos: [`789000000${p[0]}`] })),
     };
   }
   const de = q.get('de');

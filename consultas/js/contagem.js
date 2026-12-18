@@ -452,7 +452,9 @@ function linhasContagem() {
     const p = comSaldo.get(id)
       || { ...(z || { id, nome: contagemDoc?.itens?.find((x) => x.id === id)?.produto || `Produto ${id}` }), saldoAtual: 0, lotes: [] };
     const extra = lote.startsWith('+') || (lote !== '' && !contagem.sistema[chave]?.q && !soAnotadas.has(chave));
-    const nova = { p, lote: lote.replace(/^\+/, ''), validade: null, agora: 0, extra, semLote: lote === '', chave };
+    // Sobra: produto ou lote achado na prateleira que o sistema não tem (vai no cartão "a mais", fora da tabela)
+    const sobra = extra || (!comSaldo.has(id) && !contagem.sistema[chave]?.q);
+    const nova = { p, lote: lote.replace(/^\+/, ''), validade: null, agora: 0, extra, sobra, semLote: lote === '', chave };
     const ultima = linhas.findLastIndex((l) => l.p.id === id);
     if (ultima < 0) linhas.push(nova); else linhas.splice(ultima + 1, 0, nova);
   }
@@ -472,6 +474,10 @@ function desenharContagem(corpo, botoes) {
     <button type="button" class="btn" data-imprimir title="Imprimir o resultado">${icone('printer')}<span class="some-celular"> Imprimir</span></button>
     <button type="button" class="btn pri" data-finalizar>${icone('circle-check')}<span> Finalizar contagem</span></button>`;
   const linhas = linhasContagem();
+  const sobras = linhas.filter((l) => l.sobra);
+  const nColunas = cfg.semLotes ? 5 : 9;
+  const cabecalho = `<thead><tr><th>Produto</th>${cfg.semLotes ? '' : '<th>Laboratório</th><th>Fórmula (DCB)</th><th>Lote</th><th>Validade</th>'}
+    <th class="num">Sistema</th><th class="num">Contado</th><th class="num">Diferença</th><th class="so-tela"></th></tr></thead>`;
   const aberta = celular.sessao?.status === 'aberta';
   alvo.innerHTML = `
     <button type="button" class="voltar so-tela" data-voltar>${icone('arrow-left')} Todas as contagens</button>
@@ -503,11 +509,16 @@ function desenharContagem(corpo, botoes) {
       <span>${fmtData(contagem.data)} · ${esc(tituloContagem(estoque))}</span>
       <span class="ctrl-obs-papel" data-obs-papel>${textoObsPapel()}</span>
     </div>
-    <div class="cartao tabela-rolagem"><table class="mini-tabela compacta ctrl-contagem"><thead><tr>
-      <th>Produto</th>${cfg.semLotes ? '' : '<th>Lote</th><th>Validade</th>'}<th class="num">Sistema</th><th class="num">Contado</th><th class="num">Diferença</th><th class="so-tela"></th>
-    </tr></thead><tbody></tbody></table>
+    <div class="cartao ctrl-sobra ${sobras.length ? '' : 'so-tela'}">
+      <div class="ctrl-sobra-topo"><div><b>${icone('package-import')} Produtos a mais <span class="selo-texto ${sobras.length ? 'atencao' : 'info'}">${sobras.length}</span></b>
+        <small class="mudo">Achados na prateleira e que o sistema não tem (sem saldo ou lote fora do sistema).</small></div>
+        <button type="button" class="btn so-tela" data-adicionar>${icone('plus')} Adicionar produto</button></div>
+      ${sobras.length ? `<div class="tabela-rolagem"><table class="mini-tabela compacta ctrl-contagem">${cabecalho}<tbody data-sobras></tbody></table></div>`
+        : '<p class="mudo pequeno so-tela">Nenhum. Achou um produto que não está na lista? Clique em <b>Adicionar produto</b>.</p>'}
+    </div>
+    <div class="cartao tabela-rolagem"><table class="mini-tabela compacta ctrl-contagem">${cabecalho}<tbody data-linhas></tbody></table>
       <div class="ctrl-mais so-tela" data-mais></div></div>`;
-  const tbody = $('tbody', alvo);
+  const tbody = $('[data-linhas]', alvo);
   const sistemaHtml = (l) => `${fmtNum(l.sistema, 3)}${arred(l.sistema - l.agora) ? `<small class="mudo so-tela" title="O saldo mudou depois que este lote foi contado">agora ${fmtNum(l.agora, 3)}</small>` : ''}`;
   const difTexto = (l) => (l.dif === null ? '' : l.dif > 0 ? `+${fmtNum(l.dif, 3)}` : fmtNum(l.dif, 3));
   const campo = (l) => (contagem.valores[l.chave] === undefined || l.contado === null ? contagem.valores[l.chave] ?? '' : String(l.contado).replace('.', ','));
@@ -515,7 +526,7 @@ function desenharContagem(corpo, botoes) {
     const palavras = normalizar(filtro.busca).trim().split(/\s+/).filter(Boolean);
     const passa = { todos: () => true, faltam: (l) => l.contado === null, contados: (l) => l.contado !== null, dif: (l) => !!l.dif, obs: (l) => !!contagem.obs[l.chave] }[filtro.mostrar];
     const todas = linhas.filter((l) => {
-      if (!passa(l)) return false;
+      if (l.sobra || !passa(l)) return false;
       if (!palavras.length) return true;
       const t = normalizar(`${l.p.nome} ${l.p.dcb || ''} ${l.p.lab || ''} ${l.lote} ${l.p.id} ${(l.p.codigos || []).join(' ')}`);
       return palavras.every((w) => t.includes(w));
@@ -525,13 +536,19 @@ function desenharContagem(corpo, botoes) {
     $('[data-mais]', alvo).innerHTML = falta > 0 ? `<button type="button" class="btn">${icone('chevron-down')} Mostrar mais (faltam ${fmtNum(falta, 0)})</button>` : '';
     const btnMais = $('[data-mais] button', alvo);
     if (btnMais) btnMais.onclick = () => { filtro.limite += LINHAS_POR_VEZ; desenharLinhas(); };
+    tbody.innerHTML = vis.length ? htmlLinhas(vis) : `<tr><td colspan="${nColunas}" class="vazio-cel">Nenhum produto com esses filtros.</td></tr>`;
+    ligarLinhas(tbody);
+  };
+  // Linhas de uma tabela (a principal ou a dos produtos a mais); nome, laboratório e DCB só na primeira linha do produto
+  const htmlLinhas = (lista) => {
     let anterior = null;
-    tbody.innerHTML = vis.length ? vis.map((l) => {
+    return lista.map((l) => {
       const novo = l.p.id !== anterior;
       anterior = l.p.id;
       return `<tr data-chave="${esc(l.chave)}" class="${novo ? 'ctrl-novo-produto' : ''}">
         <td>${novo ? `<b>${esc(l.p.nome)}</b><small>Cód. ${l.p.id}${l.p.lista ? ` · ${esc(l.p.lista)}` : ''}${cfg.semLotes ? (l.p.lab ? ` · ${esc(l.p.lab)}` : '') : ` · saldo ${fmtNum(l.p.saldoAtual, 3)}`}</small>` : ''}${contagem.obs[l.chave] ? `<small class="ctrl-obs">${cfg.semLotes || l.semLote || !l.lote ? '' : `Lote ${esc(l.lote)}: `}${esc(contagem.obs[l.chave])}</small>` : ''}</td>
-        ${cfg.semLotes ? '' : `<td>${l.semLote || !l.lote ? '<span class="mudo">sem lote</span>' : esc(l.lote)}${l.extra ? ' <span class="selo-texto atencao">fora do sistema</span>' : ''}</td>
+        ${cfg.semLotes ? '' : `<td>${novo ? esc(l.p.lab || '') : ''}</td><td>${novo ? esc(l.p.dcb || '') : ''}</td>
+        <td>${l.semLote || !l.lote ? '<span class="mudo">sem lote</span>' : esc(l.lote)}${l.extra ? ' <span class="selo-texto atencao">fora do sistema</span>' : ''}</td>
         <td>${l.validade ? esc(fmtData(l.validade)) : ''}</td>`}
         <td class="num" data-sistema>${sistemaHtml(l)}</td>
         <td class="num"><input class="ctrl-contado" inputmode="decimal" data-contado value="${esc(campo(l))}"
@@ -540,7 +557,9 @@ function desenharContagem(corpo, botoes) {
         <td class="so-tela"><div class="ctrl-acoes">${!cfg.semLotes && novo ? `<button type="button" class="btn icone" data-lote="${l.p.id}" title="Lote que não está no sistema" aria-label="Adicionar lote">${icone('plus')}</button>` : ''}
           <button type="button" class="btn icone ${contagem.obs[l.chave] ? 'ctrl-tem-nota' : ''}" data-anotar title="${contagem.obs[l.chave] ? 'Ver ou editar a anotação' : 'Anotar'}" aria-label="Anotação">${icone(contagem.obs[l.chave] ? 'note' : 'pencil-plus')}</button></div></td>
       </tr>`;
-    }).join('') : '<tr><td colspan="7" class="vazio-cel">Nenhum produto com esses filtros.</td></tr>';
+    }).join('');
+  };
+  const ligarLinhas = (tbody) => {
     $$('[data-contado]', tbody).forEach((i) => {
       i.oninput = () => {
         const tr = i.closest('tr');
@@ -641,11 +660,14 @@ function desenharContagem(corpo, botoes) {
     imprimirTudo();
   };
   $('[data-finalizar]', botoes).onclick = () => finalizarContagem(corpo, botoes);
+  $('[data-adicionar]', alvo).onclick = () => dialogoAdicionar(linhas, () => { if (alvo.isConnected && estoque) desenharContagem(corpo, botoes); });
+  const tbSobras = $('[data-sobras]', alvo);
+  if (tbSobras) { tbSobras.innerHTML = htmlLinhas(sobras); ligarLinhas(tbSobras); }
   desenharLinhas();
   metricas();
   mostrarEstadoContagem();
   if (foco) {
-    const i = $$('tr[data-chave]', tbody).find((tr) => tr.dataset.chave === foco)?.querySelector('[data-contado]');
+    const i = $$('tr[data-chave]', alvo).find((tr) => tr.dataset.chave === foco)?.querySelector('[data-contado]');
     if (i) { i.focus(); if (digitando !== null && contagem.sujas.includes(foco)) i.value = digitando; i.setSelectionRange(i.value.length, i.value.length); }
   }
   if (focoBusca !== null) { const b = $('[data-busca]', alvo); b.focus(); b.setSelectionRange(focoBusca, focoBusca); }
@@ -679,6 +701,69 @@ function dialogoAnotacao(l, aoSalvar) {
   form.onsubmit = (e) => { e.preventDefault(); salvar(form.elements.obs.value.trim()); };
   if (tinha) $('[data-apagar]', form).onclick = () => salvar('');
   form.elements.obs.focus();
+}
+
+// Produto achado na prateleira que não está na lista (ou está, mas num lote que o sistema não tem): escolhe o produto
+// no cadastro (com e sem saldo), informa o lote e a quantidade. Entra em extras e aparece no cartão "Produtos a mais".
+function dialogoAdicionar(linhas, aoSalvar) {
+  const daContagem = contagem.chave;
+  const porId = new Map([...(estoque.zerados || []), ...estoque.produtos].map((p) => [p.id, p]));
+  const todos = [...porId.values()];
+  let escolhido = null;
+  const form = html(`<form class="form ctrl-adicionar">
+    <div class="campo"><label class="rotulo" for="add-busca">Produto</label>
+      <input id="add-busca" type="search" data-busca autocomplete="off" placeholder="Nome, DCB, laboratório, código ou código de barras"></div>
+    <div class="lista ctrl-adicionar-lista" data-achados></div>
+    <p class="pequeno" data-escolhido hidden></p>
+    ${cfg.semLotes ? '' : '<div class="campo"><label class="rotulo" for="add-lote">Lote</label><input id="add-lote" name="lote" autocomplete="off" placeholder="Deixe vazio se não tiver lote"></div>'}
+    <div class="campo"><label class="rotulo" for="add-qtd">Quantidade achada</label><input id="add-qtd" name="qtd" inputmode="decimal" required></div>
+    <div class="acoes"><button class="btn pri">${icone('plus')} Adicionar</button></div>
+  </form>`);
+  const { fechar } = abrirDialogo('Adicionar produto a mais', form);
+  const busca = $('[data-busca]', form);
+  const achados = $('[data-achados]', form);
+  const mostrar = () => {
+    const palavras = normalizar(busca.value).trim().split(/\s+/).filter(Boolean);
+    if (!palavras.length) { achados.innerHTML = ''; return; }
+    const lista = todos.filter((p) => {
+      const t = normalizar(`${p.nome} ${p.dcb || ''} ${p.lab || ''} ${p.id} ${(p.codigos || []).join(' ')}`);
+      return palavras.every((w) => t.includes(w));
+    }).slice(0, 30);
+    achados.innerHTML = lista.length ? lista.map((p) => `<button type="button" class="linha" data-id="${p.id}"><span class="linha-texto"><b>${esc(p.nome)}</b>
+      <small>Cód. ${p.id}${p.lista ? ` · ${esc(p.lista)}` : ''}${p.lab ? ` · ${esc(p.lab)}` : ''}${p.dcb ? ` · ${esc(p.dcb)}` : ''} · saldo ${fmtNum(p.saldoAtual || 0, 3)}</small></span></button>`).join('')
+      : '<p class="mudo pequeno">Nenhum produto encontrado.</p>';
+  };
+  busca.oninput = mostrar;
+  achados.onclick = (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    escolhido = porId.get(Number(b.dataset.id));
+    achados.innerHTML = '';
+    busca.value = escolhido.nome;
+    const el = $('[data-escolhido]', form);
+    el.hidden = false;
+    el.innerHTML = `${icone('check')} <b>${esc(escolhido.nome)}</b>${escolhido.lab ? ` · ${esc(escolhido.lab)}` : ''}${escolhido.dcb ? ` · ${esc(escolhido.dcb)}` : ''}`;
+    (form.elements.lote || form.elements.qtd).focus();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (!escolhido) { toast('Escolha o produto na lista', 'erro'); busca.focus(); return; }
+    const qtd = form.elements.qtd.value.trim();
+    if (!/^\d+([.,]\d+)?$/.test(qtd)) { toast('Quantidade inválida', 'erro'); return; }
+    const lote = String(form.elements.lote?.value || '').trim().toUpperCase();
+    const existente = linhas.find((l) => l.p.id === escolhido.id && lote && l.lote === lote && !l.semLote);
+    if (existente && !existente.sobra) { toast(`O lote ${lote} já está na lista: conte na tabela`, 'erro'); return; }
+    fechar();
+    if (contagem.chave !== daContagem) return;
+    const chave = existente ? existente.chave : `${escolhido.id}|+${lote}`;
+    if (!existente && !contagem.extras.some((x) => x.id === escolhido.id && x.lote === lote)) contagem.extras.push({ id: escolhido.id, lote });
+    marcarSuja(`${escolhido.id}|+${lote}`);
+    contagem.valores[chave] = qtd;
+    contagem.base[chave] = celular.valores[chave] || 0;
+    marcarSuja(chave);
+    aoSalvar();
+  };
+  busca.focus();
 }
 
 async function finalizarContagem(corpo, botoes) {
